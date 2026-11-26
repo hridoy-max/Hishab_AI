@@ -1,0 +1,42 @@
+[project]
+name = "hisab-ai"
+version = "0.1.0"
+description = "Bengali shop ledger, inventory, historical import and verified reporting"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "alembic>=1.14,<2",
+    "fastapi>=0.115,<1",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+    "sqlalchemy>=2.0,<3",
+    "tzdata>=2024.2",
+    "uvicorn>=0.34,<1",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28,<1",
+    "pytest>=8.3,<10",
+    "pytest-cov>=6,<8",
+    "ruff>=0.9,<1",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = ["init"]
+
+[tool.pytest.ini_options]
+addopts = "--strict-config --strict-markers"
+testpaths = ["backend/tests"]
+pythonpath = ["backend"]
+markers = [
+    "unit: isolated domain behavior",
+    "integration: real file-backed SQLite behavior",
+    "contract: HTTP and OpenAPI behavior",
+    "security: authentication, authorization and tenant isolation",
+]

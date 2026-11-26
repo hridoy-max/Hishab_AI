@@ -1,0 +1,42 @@
+# Local secrets; commit only credential-free examples.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Existing uv environment and conventional environments.
+/init/
+/.venv/
+/venv/
+/.uv-cache/
+
+# Private databases, evidence, exports, backups and local review artifacts.
+/.local/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Python/tool output.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+*.egg-info/
+build/
+dist/
+*.log
+
+# Editor and OS output.
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
