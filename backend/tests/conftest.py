@@ -11,6 +11,7 @@ def test_settings(tmp_path):
     # Never read a developer's .env for fixtures. Isolate each test's two paths.
     return Settings(
         _env_file=None,
+        app_environment="test",
         database_url=f"sqlite+pysqlite:///{(tmp_path / 'development-sentinel.sqlite3').as_posix()}",
         test_database_url=f"sqlite+pysqlite:///{(tmp_path / 'test.sqlite3').as_posix()}",
     )
@@ -34,3 +35,16 @@ def db_engine(test_settings, monkeypatch):
     finally:
         engine.dispose()
         assert not Path(make_url(test_settings.database_url).database).exists()
+
+
+@pytest.fixture
+def migrated_engine(db_engine):
+    from alembic import command
+    from alembic.config import Config
+    from config import BACKEND_DIR
+
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    with db_engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, "head")
+    return db_engine

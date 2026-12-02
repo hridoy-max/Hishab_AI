@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -18,6 +19,8 @@ class Settings(BaseSettings):
         extra="forbid",
         hide_input_in_errors=True,
     )
+
+    app_environment: Literal["development", "test", "production"] = "development"
 
     database_url: str = Field(default="sqlite+pysqlite:///./.local/hishabai.sqlite3", repr=False)
     test_database_url: str = Field(

@@ -57,13 +57,19 @@ def test_liveness_is_public_and_does_not_touch_database(health_app, db_engine):
     assert db_engine.pool.checkedout() == 0
 
 
-def test_premigration_database_is_ready_without_creating_tables(health_app, db_engine):
+def test_unmigrated_database_is_not_ready_without_creating_tables(health_app, db_engine):
     response = request(health_app, "/health/ready")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ready"}
+    assert response.status_code == 503
+    assert response.json() == {"status": "not_ready"}
     assert response.headers["cache-control"] == "no-store"
     assert inspect(db_engine).get_table_names() == []
     assert db_engine.pool.checkedout() == 0
+
+
+def test_actual_migration_makes_database_ready(health_app, migrated_engine):
+    response = request(health_app, "/health/ready")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ready"}
 
 
 @pytest.mark.parametrize(
@@ -144,7 +150,13 @@ def test_missing_migration_configuration_is_not_ready(
 def test_health_openapi_contract_and_business_routes_remain_absent(health_app):
     response = request(health_app, "/openapi.json")
     paths = response.json()["paths"]
-    assert set(paths) == {"/health/live", "/health/ready"}
+    assert set(paths) == {
+        "/health/live",
+        "/health/ready",
+        "/api/v1/me",
+        "/api/v1/auth/logout",
+        "/api/v1/auth/logout-all",
+    }
     assert set(paths["/health/ready"]["get"]["responses"]) == {"200", "503"}
     assert "security" not in paths["/health/live"]["get"]
     assert request(health_app, "/api/v1/customers").status_code == 404

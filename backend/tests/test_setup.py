@@ -71,7 +71,13 @@ def test_openapi_startup_lists_only_implemented_routes(db_engine):
             response = await client.get("/openapi.json")
             assert response.status_code == 200
             assert response.json()["info"]["title"] == "HishabAI"
-            assert set(response.json()["paths"]) == {"/health/live", "/health/ready"}
+            assert set(response.json()["paths"]) == {
+                "/health/live",
+                "/health/ready",
+                "/api/v1/me",
+                "/api/v1/auth/logout",
+                "/api/v1/auth/logout-all",
+            }
 
     asyncio.run(request_openapi())
     assert inspect(db_engine).get_table_names() == []
@@ -111,14 +117,14 @@ def test_dependency_closes_session_and_rolls_back(db_engine, with_error):
         assert connection.scalar(text("SELECT count(*) FROM rollback_probe")) == 0
 
 
-def test_alembic_uses_shared_empty_metadata(db_engine, monkeypatch):
+def test_alembic_uses_shared_identity_metadata(db_engine, monkeypatch):
     from database import Base
     from table import Base as ModelBase
 
     assert ModelBase is Base
-    assert not Base.metadata.tables
+    assert set(Base.metadata.tables) == {"users", "auth_sessions"}
     config = Config(str(BACKEND_DIR / "alembic.ini"))
-    assert ScriptDirectory.from_config(config).get_heads() == []
+    assert ScriptDirectory.from_config(config).get_heads() == ["0001_identity"]
     captured = []
     original_configure = context.configure
 
@@ -128,10 +134,14 @@ def test_alembic_uses_shared_empty_metadata(db_engine, monkeypatch):
         return original_configure(*args, **kwargs)
 
     monkeypatch.setattr(context, "configure", capture_metadata)
-    with db_engine.connect() as connection:
+    with db_engine.begin() as connection:
         config.attributes["connection"] = connection
         command.current(config)
         command.upgrade(config, "head")
         command.check(config)
     assert captured and all(metadata is Base.metadata for metadata in captured)
-    assert set(inspect(db_engine).get_table_names()) <= {"alembic_version"}
+    assert set(inspect(db_engine).get_table_names()) == {
+        "alembic_version",
+        "users",
+        "auth_sessions",
+    }

@@ -1,19 +1,19 @@
 # HishabAI implementation progress
 
-**Snapshot on 26 November 2026.** Use [the build spec](HishabAI_Build_Spec.md) for requirements, [README](README.md) for setup and [AGENTS.md](AGENTS.md) for work rules.
+**Current snapshot: 2 December 2026.** Historical task logs below retain their original dates. Use [the build spec](HishabAI_Build_Spec.md) for requirements, [README](README.md) for setup and [AGENTS.md](AGENTS.md) for work rules.
 
 ## Evidence and current state
 
-The owner authorized the Universal Guide's flat backend environment and a stop after setup. This supersedes the earlier proposed nested app/services/repositories structure. Setup implementation is complete. The owner subsequently approved incremental backend development with a mandatory permission gate after every part. The first part, public health endpoints, is implemented; all business features remain pending. No commit was made.
+The owner authorized the Universal Guide's flat backend environment and a stop after setup. This supersedes the earlier proposed nested app/services/repositories structure. Setup implementation is complete. The owner subsequently approved incremental backend development with a mandatory permission gate after every part. Public health and the password/session security foundation are implemented. The owner selected app-managed authentication and explicitly deferred email-verified signup to a later approved phase. The committed baseline is f691a99ec2f4ccb214c6934a468c3ef6a81cd321; the authentication foundation is on feat/auth-foundation, now authorized for commit and push (see publication checkpoint below). Shop/accounting features remain pending.
 
 - [x] Owner explicitly confirmed this is a new project with only a uv environment prepared.
 - [x] Read all four supplied documents, the manifest and greeting script; inspected repository files and Git status before edits.
-- [x] Git is initialized on main, with no commits and no valid HEAD. The initial seven source/document files were untracked. No exact commit can be recorded.
+- [x] Git baseline f691a99ec2f4ccb214c6934a468c3ef6a81cd321 preserves initial remote commit 31a2a124d08cd16a84fa62bfd68c3e85a24d4b92. The working tree was clean before this authentication phase. Historical no-commit statements below describe earlier tasks.
 - [x] Verified existing init/ environment: Python 3.11.15, SQLite 3.50.4; uv 0.11.8.
 - [x] Phase 0 repository inspection. Initially no backend application existed. The environment setup below now supplies app/config/database files, Alembic infrastructure and setup tests; the first subsequent part adds only public health endpoints.
 - [~] Phase 1 contract reconciliation. Product invariants are substantial; identity and module-specific contracts remain open below.
 - [x] Phase 2 environment setup. Created and verified the flat backend environment, local .venv/.env/.local, shared ORM metadata, Alembic environment and 13 setup tests. This is not feature or full-backend completion.
-- [~] Phase 3 backend modules: health part complete; identity, posting, catalog, inventory, imports, assistant, reports and remaining operations pending. Stop for owner permission before the next part.
+- [~] Phase 3 backend modules: health and password/session foundation complete; verified signup/public login/recovery/refresh, shops, posting, catalog, inventory, imports, assistant, reports and remaining operations pending. Stop for owner permission before the next part.
 - [ ] Phase 4 full SQLite verification; PostgreSQL parity requires its own later isolated environment.
 - [ ] Phase 5 backend completion report with actual results.
 - [ ] Phase 6 stop and record explicit frontend approval.
@@ -41,12 +41,12 @@ The business-contract findings below remain pending except the environment porti
 
 ### Gaps and decisions, ordered by dependency
 
-These are open questions or engineering tasks, not newly approved rules. Resolve each before its dependent module; later-provider decisions need not block settings and database foundation work.
+This is a historical readiness review; R01/R02 and the current ledgers below have been updated for the approved authentication foundation. Other items remain open questions or engineering tasks, not newly approved rules. Resolve each before its dependent module; later-provider decisions need not block settings and database foundation work.
 
 | ID / gate | Finding grounded in the supplied spec | Required resolution or evidence |
 |---|---|---|
-| R01 — identity/shop | The spec explicitly leaves identity ownership and authentication routes undecided. There is no existing auth code. | Owner chooses app-managed identity or external provider. Document verification, signup, recovery/email delivery, token format, refresh rotation, device/global logout and revocation availability. Do not infer Supabase Auth from database hosting. |
-| R02 — foundation | Environment portion completed: app/config/database, backend-relative paths, Alembic environment and isolated setup fixtures. No schema revisions or business APIs yet. | Financial BEGIN IMMEDIATE/retry adapter, domain constraints and identity startup protection remain future feature work. Do not treat session lifecycle checks as financial transaction verification. |
+| R01 - identity/shop | Owner chose app-managed authentication on 2 December. Passwords, opaque sessions, /me and device/global logout are implemented and tested. | Email delivery, verified signup, public login throttling, recovery and refresh contracts remain pending the next phase. Shops remain separate future work. |
+| R02 - foundation | Environment and identity foundation complete, with 0001_identity migration and synthetic-verifier startup protection. | Financial writer/retry adapter and domain constraints remain future work. Auth transaction tests do not establish financial correctness. |
 | R03 — ledger | Entry kinds are described in prose; the API exposes a generic kind. Unique active cash/day and explicit zero exist in prose but the daily cash create/revise operation is not precisely defined. | Freeze discriminated entry schemas, customer/category requirements, cash-total replacement/revision semantics and zero exceptions. Verify opening is first/once, including onboarding with zero and a later attempted opening. Obtain approval for financial choices. |
 | R04 — ledger/sales | Money bounds exist for normal entries, but invoice totals, aggregate balance bounds, quantity maximums, conversion representability and precision limits are unspecified. SQLite storage is limited to thousandths. | Specify field and aggregate bounds, supported product precision, conversion rounding/rejection rules and overflow checks. Provide integer/decimal boundary fixtures; do not round incompatible quantities silently. |
 | R05 — shared mutations | Idempotency applies to an “agreed mutation set,” without enumerating that set. Shop bootstrap happens before a shop-scoped key exists. | Enumerate protected operations, owner-scoped bootstrap keys, concurrent in-flight response, canonical payload rules, failed-operation handling and receipt retention. Keep accepted source-effect uniqueness permanent as specified. |
@@ -78,20 +78,22 @@ These are open questions or engineering tasks, not newly approved rules. Resolve
 | Area | Actual evidence | Next verification |
 |---|---|---|
 | Python / SQLite runtime | Existing init/ interpreter reports Python 3.11.15 and SQLite 3.50.4. | Verify actual application connection setup, constraints and BEGIN IMMEDIATE behavior once implemented. |
-| Database infrastructure | Shared empty metadata, engine/session factory, connection-level foreign keys and Alembic configured; session cleanup/rollback tested. No business schema or revision exists. | Financial transaction adapter, actual schema migrations, audit and idempotency remain pending. |
+| Database infrastructure | Shared metadata, foreign keys, User/AuthSession and 0001_identity migration verified on isolated SQLite; auth issuance/revocation use writer reservation. Developer database not migrated. | Shop/accounting migrations, financial transaction adapter, audit and idempotency remain pending. |
 | PostgreSQL parity / Supabase | No connection or deployment performed. | Later approved isolated parity/rehearsal environment. |
-| Setup and health tests | Latest audit: 26 passing configuration, HTTP/OpenAPI, file-backed SQLite/session, Alembic and health checks; no skips. Selected application modules have 99% statement coverage (105/106); this excludes Alembic scripts and unimplemented features. | Business unit/API/security/worker suites must be built with their features. |
+| Setup, health and auth tests | Current full backend suite: 66 passed, zero failures/skips. Includes unit, file-backed SQLite/migration, HTTP/OpenAPI and auth security cases. Coverage was not remeasured; the historical 99% figure does not describe current code. | Public auth lifecycle, shop/business, worker and PostgreSQL suites remain future work. |
 | Frontend / E2E | Not started; approval pending. | Backend completion report, explicit approval, then integration tests. |
 
 ## Endpoint tracker
 
-Each row corresponds to the planned inventory. Paths are relative to /api/v1 except /health/*. Authentication-provider endpoints await identity ownership confirmation. Retain both expected and observed routes on audit and record discrepancies.
+Each row corresponds to the planned inventory. Paths are relative to /api/v1 except /health/*. App-managed authentication is selected; additional public authentication lifecycle endpoints await their approved phase. Retain both expected and observed routes on audit and record discrepancies.
 
 | Method | Endpoint | Purpose | Implementation | Test Status |
 |---|---|---|---|---|
 | GET | `/health/live` | Process liveness | Implemented | Passed |
 | GET | `/health/ready` | Schema readiness | Implemented | Passed |
-| GET | `/me` | Owner and capabilities | Not implemented | Not run |
+| GET | `/me` | Verified identity; shop=null, capabilities=[] until shop phase | Implemented | Passed |
+| POST | `/auth/logout` | Revoke current device session | Implemented | Passed |
+| POST | `/auth/logout-all` | Revoke current owner sessions | Implemented | Passed |
 | POST | `/shops` | Bootstrap shop | Not implemented | Not run |
 | GET | `/customers` | Find customers | Not implemented | Not run |
 | POST | `/customers` | Create customer and optional opening | Not implemented | Not run |
@@ -272,9 +274,59 @@ Application code and dependencies are unchanged since the successful 26-test aud
 
 This publication authorization does not authorize the next backend feature. Authentication design and all business work remain pending.
 
+## Backend part 2: password and session security foundation - 2 December 2026
+
+Authorization: the owner selected app-managed authentication, said to implement/test one phase and ask before the next, then explicitly chose only the password/session security foundation now and email-verified signup in a later approved phase. No permission for the entire backend, frontend or hosted database is inferred.
+
+Inspected AGENTS.md, the Universal Guide, Build Spec, README, this tracker, all existing source/test callers and clean Git state. Starting revision: `f691a99ec2f4ccb214c6934a468c3ef6a81cd321`. Work branch: `feat/auth-foundation`. Plan/dependencies: use the guide's pwdlib/Argon2 hashing; implement identity/session storage and its first real migration; add the shared verifier and protected identity/logout contracts; verify synthetic file-backed SQLite and HTTP behavior; update docs and stop. No agent delegation was used.
+
+Implemented:
+- User/AuthSession models and reviewed migration `0001_identity`, with UUIDs, restrictive user FK, unique email/token digest, timestamp/expiry checks and auth-generation constraint. No shops or accounting schema.
+- `auth/auth.py`: Argon2id hashing/verification and hash upgrades; internal password-checked issuance for already verified, enabled users; opaque random 256-bit tokens stored only as SHA-256 digests; 30-minute expiry; database-backed verification without a revocation cache; device/global revocation. Global logout also cancels issuance already in progress using an account generation checked under the writer lock.
+- Protected `/api/v1/me`, `/api/v1/auth/logout`, `/api/v1/auth/logout-all`. Owner identity has `shop:null` and no capabilities in this phase. No signup, public login/token issuer, refresh, verification bypass or seed endpoint exists.
+- Bengali safe errors, generated request IDs, no-store responses, Bearer challenge, non-sensitive diagnostics. Logout rejects extra body fields. Disabled/unverified/expired/revoked/unknown identities fail closed; unavailable identity storage returns 503.
+- Explicit test-only synthetic verifier injection with startup protection in development/production. Existing health behavior is preserved except that actual migration heads now require a migrated database for readiness.
+- Updated architecture/API/setup documentation, endpoint tracker and credential-free .env.example. Real .env files, original init/, root main.py and existing developer databases are unchanged.
+
+Dependencies: `pwdlib[argon2]>=0.3,<1` resolved to pwdlib 0.4.2, argon2-cffi 25.1.0, argon2-cffi-bindings 26.2.0, cffi 2.1.1 and pycparser 3.12. Existing locked dependencies were preserved. Root pyproject.toml/uv.lock remain authoritative; requirements.txt was regenerated with hashes. Referenced primary guidance: https://frankie567.github.io/pwdlib/reference/pwdlib/ and https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html.
+
+### Commands and actual results (repository root)
+
+| Command | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q` (before edits) | All 26 assertions passed, but pytest exited 1 during cleanup of an inaccessible Windows temp symlink. This was an environment failure, not reported as a successful baseline. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --basetemp .local/pytest-auth-baseline` | Clean baseline: 26 passed in 4.76s, exit 0. |
+| `git switch -c feat/auth-foundation` | Created task branch; required sandbox escalation for writing Git refs. |
+| `$env:UV_PROJECT_ENVIRONMENT = Join-Path (Get-Location) 'backend/.venv'; uv add 'pwdlib[argon2]>=0.3,<1' --cache-dir .uv-cache` | Installed five auth-related distributions. Initial restricted-network attempt failed; approved escalation succeeded. No auto-review rejection occurred. |
+| Alembic API `command.revision(..., rev_id='0001_identity', autogenerate=True)` using an isolated empty `.local/auth-migration-<uuid>.sqlite3` | Generated the actual identity schema; reviewed and added the auth-generation race guard before final verification. No developer DB connection/migration. |
+| `./backend/.venv/Scripts/python.exe -m ruff check backend --fix`; `... -m ruff format backend` | Corrected generated migration import/style issues; subsequent checks clean. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --basetemp .local/pytest-auth-first` | Initial implementation: 59 passed in 11.90s. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --basetemp .local/pytest-auth-second` | Final implementation: **66 passed in 13.96s**, zero failures/skips, exit 0. Includes migration upgrade/check/roundtrip, pre-existing sentinel preservation, constraints, Argon2 salt/Unicode/bounds/rehash, atomic rollback, session timing, disabled/unverified users, owner isolation, concurrent/global logout, in-flight issuance invalidation, safe 401/422/500/503, OpenAPI and startup protection. |
+| `uv export --locked --no-dev --no-emit-project --format requirements.txt --output-file requirements.txt --cache-dir .uv-cache --offline` | Runtime compatibility export regenerated with hashes. An intermediate no-hash export was replaced with the established format before handoff. |
+| `./backend/.venv/Scripts/python.exe -m ruff check backend` | All checks passed. |
+| `./backend/.venv/Scripts/python.exe -m ruff format --check backend` | All 17 Python files formatted. |
+| `uv pip check --python backend/.venv/Scripts/python.exe --cache-dir .uv-cache` | All 38 installed packages compatible. |
+| `uv lock --check --python backend/.venv/Scripts/python.exe --cache-dir .uv-cache --offline --no-python-downloads` | Passed; lock and manifest agree. |
+| `git diff --check`; `git status --short --branch`; `git check-ignore backend/.env backend/.venv/Scripts/python.exe backend/.local/hishabai.sqlite3 .local/pytest-auth-second` | Whitespace clean; only scoped source/docs/dependency changes; secrets/environments/databases/test artifacts excluded. Existing user-level Git ignore access warning persists. No commit/push performed. |
+
+Source, migration, tests and tracked/untracked diff were reviewed. No remaining failing test is known. This completes only the approved foundation. HTTP contracts were tested through ASGI with lifespan; no live Uvicorn or browser run was performed this phase. Statement coverage was not remeasured. No PostgreSQL, email-delivery, public login/throttling, refresh/recovery, shop/business, financial concurrency, worker/restore or frontend behavior is claimed. Migration downgrade was tested only on disposable synthetic storage. Production rollout and real-data downgrade require their own approval/recovery plan.
+
+The developer database remains unmigrated: readiness returns 503 until the reviewed migration is explicitly applied using README's `alembic upgrade head` command. No developer data was reset or real account provisioned. Do not mark a real account verified manually to work around the deferred signup flow.
+
+## Authentication foundation publication checkpoint - 2 December 2026
+
+The owner explicitly requested committing and pushing the completed changes. Scope: publish the reviewed authentication foundation on `feat/auth-foundation` to the existing `origin` repository, preserving history. This does not authorize the next backend phase or a merge into main. Starting parent remains `f691a99ec2f4ccb214c6934a468c3ef6a81cd321`.
+
+Pre-publication checks from the repository root:
+- `./backend/.venv/Scripts/python.exe -m pytest -q --basetemp .local/pytest-auth-publication`: 66 passed in 6.30s; no failures/skips.
+- `./backend/.venv/Scripts/python.exe -m ruff check backend` and `./backend/.venv/Scripts/python.exe -m ruff format --check backend`: results verified before commit.
+- `git diff --check`, source/migration/test review and staged-path/secret checks: required before commit. Real .env files, virtual environments, databases and caches stay excluded.
+
+Documentation-only cleanup corrects three encoding artifacts in the auth contract and reconciles the current R01/R02 rows with the implemented phase. No application code or real database change is made for publication. Commit/push use a normal branch push with upstream tracking; final commit ID and remote equality verification are reported at handoff rather than embedded in their own commit. The next dependency remains owner approval and email delivery/lifecycle decisions for verified signup and public login.
+
 ## Next actionable work
 
-1. Stop after the health module and request explicit permission for the next part; do not automatically begin it.
-2. Proposed next part: confirm the identity/authentication design before implementing identity/shop behavior. The owner must choose app-managed accounts or an external provider and approve the corresponding lifecycle; no choice has been made.
-3. Implement one approved feature through actual schema/migration, business/data-access logic, API validation, authorization and tests, following the Universal Guide without speculative packages.
-4. Preserve the full-backend completion report, frontend approval and separate PostgreSQL migration gates. Environment setup is not backend feature completion.
+1. Stop now and ask the owner for permission for the next backend phase.
+2. Proposed next phase: email-verified signup and public login. Resolve email delivery and define verification/token delivery and login throttling before exposing these routes. Plan recovery/refresh lifecycle explicitly; no external identity provider is needed.
+3. Shop creation and actual business capabilities remain a later approved part; no accounting feature can run without verified identity and ownership enforcement.
+4. Preserve full-backend completion, frontend approval and separate PostgreSQL migration gates. Password/session foundation is not complete authentication or backend completion.

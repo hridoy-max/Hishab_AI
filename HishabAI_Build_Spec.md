@@ -6,29 +6,31 @@
 
 The owner confirmed a new project, authorized environment setup and subsequently authorized incremental backend development. Complete and test one part, then stop and obtain explicit permission before the next part. Git uses main; the owner authorized committing and pushing the verified environment/health checkpoint while preserving the existing remote history. The root uv manifest and lock remain authoritative, with a generated requirements.txt compatibility export. The active environment is backend/.venv; the earlier init/ environment and greeting-only root main.py are preserved. This canonical filename replaces references to HishabAI_Build_Spec (2).md, which is retained as a historical copy.
 
-The runnable setup contains typed local settings, a FastAPI app exposing built-in documentation/OpenAPI and the two public health probes, shared SQLAlchemy metadata/engine/sessions, a router package, Alembic configuration and setup tests. The health module is implemented; business tables, business routes, authentication, admin, workers and integrations remain unimplemented. No initial revision is created until the first real schema change. Settings load backend/.env; local database paths resolve relative to backend/. Development and test storage are separate file-backed SQLite databases. See README.md for verified commands.
+The runnable setup contains typed local settings, a FastAPI app exposing built-in documentation/OpenAPI and the two public health probes, shared SQLAlchemy metadata/engine/sessions, a router package, Alembic configuration and setup tests. The health module is implemented; identity/session storage and protected identity routes are now implemented as the first authentication foundation. Accounting/shop tables and routes, public signup/login/recovery, admin, workers and integrations remain unimplemented. Revision `0001_identity` creates the actual identity/session schema. Settings load backend/.env; local database paths resolve relative to backend/. Development and test storage are separate file-backed SQLite databases. See README.md for verified commands.
 
 ```text
 backend/
   app.py                 FastAPI app and future router registration
   config.py              typed settings
   database.py            shared Base, engine, sessions and get_db()
-  table.py               future ORM models; currently empty
-  schemas.py             HealthStatus; future feature schemas
+  table.py               User and AuthSession models
+  schemas.py             health, identity and safe error schemas
+  auth/auth.py           password hashing, sessions and identity verifier
+  routers/identity.py    protected identity and logout routes
   routers/__init__.py
   routers/health.py       public liveness/readiness probes
   alembic.ini
   alembic/env.py
   alembic/script.py.mako
-  alembic/versions/       no revision yet
+  alembic/versions/       0001_identity
   tests/                 setup and health verification
   .env.example, .gitignore
   .env, .local/, .venv/   ignored local files
 ```
 
-Keep these responsibilities simple and separate. Do not pre-create service/repository packages, auth/admin modules, workers or external integrations. Add a layer only when an implemented feature justifies it and the owner approves structural expansion. Financial transaction boundaries, tenant-scoped data access and one implementation per business rule remain required regardless of file layout. The current session helper does not yet implement financial write reservation/retry semantics.
+Keep these responsibilities simple and separate. Do not pre-create service/repository packages, admin modules, workers or external integrations. The lowercase auth/ package now serves the approved authentication foundation. Add a layer only when an implemented feature justifies it and the owner approves structural expansion. Financial transaction boundaries, tenant-scoped data access and one implementation per business rule remain required regardless of file layout. The current session helper does not yet implement financial write reservation/retry semantics.
 
-**Decisions pending evidence.** New-project status is confirmed; no identity implementation exists. Choose between an app-managed email/password identity service and an external identity provider. Define who owns verification, token issuance, refresh, password recovery and session revocation before freezing auth routes. Supabase hosting alone does not select a login provider. OCR provider, hosting region, retention obligations and whether any local data should reach production need owner inputs at their respective gates. Use synthetic fixtures meanwhile. The [readiness review](IMPLEMENTATION_PROGRESS.md#readiness-review--26-november-2026) identifies incomplete schemas and financial decisions; recording a gap does not approve a new business rule.
+**Identity decision - 2 December 2026.** The owner selected app-managed email/password authentication and explicitly limited this phase to password/session security. The application owns password hashes and revocable sessions; email-verified signup, public login, recovery and refresh remain later approved work. Email delivery and the remaining lifecycle contracts must be resolved before those routes are implemented. Supabase remains only a later database target. OCR provider, hosting region, retention obligations and whether any local data should reach production need owner inputs at their respective gates. Use synthetic fixtures meanwhile. The [readiness review](IMPLEMENTATION_PROGRESS.md#readiness-review--26-november-2026) identifies incomplete schemas and financial decisions; recording a gap does not approve a new business rule.
 
 ## Product, roles and architecture
 
@@ -262,7 +264,7 @@ flowchart TD
 
 ## API contract and endpoint test inventory
 
-Application endpoints use `/api/v1`. Health paths are unprefixed. Every path parameter named id or ending in _id is a UUID. Dates are shop-local ISO dates. GET arguments are query parameters and have no request body. Non-GET arguments are JSON body fields unless marked multipart. A question mark marks an optional field. The table describes planned contracts. The final group names proposed routes for specified business actions whose path v2.3 left open. Check these names against the actual repository before freezing OpenAPI. Authentication-provider paths for signup, confirmation, login, refresh, local/global logout and password-reset request/confirmation depend on the identity decision. These capabilities remain required and separately tracked.
+Application endpoints use `/api/v1`. Health paths are unprefixed. Every path parameter named id or ending in _id is a UUID. Dates are shop-local ISO dates. GET arguments are query parameters and have no request body. Non-GET arguments are JSON body fields unless marked multipart. A question mark marks an optional field. The table describes planned contracts. The final group names proposed routes for specified business actions whose path v2.3 left open. Check these names against the actual repository before freezing OpenAPI. App-managed signup, confirmation, login, refresh and password-reset request/confirmation remain required future routes. Protected local/global logout are implemented in the foundation contract below.
 
 **Authorization and common responses for every row.** Health is public. /me and shop creation require a verified user. All remaining rows require the owner of the addressed shop and resources. Financial mutations, export, approvals and privacy requests also check active session. Body-supplied owner/shop IDs are rejected. A read across tenants returns 404. Missing/invalid credentials return 401, denied permission/feature 403, invalid field or extra input 422, conflicting key/version/day/state 409, bad cursor 400, oversized or unsuitable upload 413/415, throttling 429 with Retry-After, dependency unavailability 503 and unexpected errors a generic 500. Errors are `{error:{code,message_bn,field?,request_id}}`. A job accepted with 202 is pending. No receipt implies completed posting unless its transaction committed.
 
@@ -278,6 +280,27 @@ Application endpoints use `/api/v1`. Health paths are unprefixed. Every path par
 | `GET /health/ready` | Schema readiness | — | 200/503 {status} | Read migration revision and connection readiness | Missing migration gives 503 |
 
 **Implemented health details.** Liveness returns `{"status":"ok"}` without opening a database connection. Readiness returns `{"status":"ready"}` with 200 only when the SQLite connection responds, foreign keys are enabled and applied Alembic heads match the installed revision heads; expected connection/migration-configuration failures or mismatches return `{"status":"not_ready"}` with 503. Both responses are non-cacheable and expose no SQL, paths or revision identifiers. Health uses the explicit `{status}` contract above, separate from business error envelopes. Before the first real schema migration, empty applied/installed heads match; readiness then describes only the pre-feature baseline. The check does not migrate, repair or audit every table/column.
+
+### Authentication foundation - implemented 2 December 2026
+
+The approved phase is a security foundation, not a usable signup/login flow. It exposes no public issuer, verification bypass, account seed, refresh or recovery endpoint. Only tests provision synthetic verified accounts. This phase does not create shops or grant business capabilities.
+
+- `User`: UUID, unique email, Argon2id password hash, UTC creation/verification microseconds, disabled flag and nonnegative auth generation. Email normalization and delivery contracts belong to the signup phase; no public email input is accepted here.
+- `AuthSession`: UUID, restrictive user foreign key, unique SHA-256 token digest, UTC creation/expiry/revocation microseconds. Raw tokens and passwords are never persisted. Tokens are opaque 32-byte CSPRNG values, sent only in `Authorization: Bearer ...`; no JWT signing secret is needed.
+- Password foundation accepts 15-128 Unicode characters without trimming or composition rules. `pwdlib[argon2]` hashes and verifies passwords and upgrades old parameters on successful session issuance.
+- Sessions have a fixed 30-minute absolute lifetime; no renewal or refresh is implemented. Every protected request checks current account status, email verification, expiry and revocation directly in SQLite, without a cache. A missing, malformed, unknown, expired or revoked credential returns the same 401.
+- Internal issuance requires a correct password and an already verified, enabled account. It runs Argon2 outside the writer lock, then reserves the SQLite writer and rechecks password hash, eligibility and auth generation. It must not be exposed until verified signup and login throttling are implemented.
+- Logout rechecks the caller under `BEGIN IMMEDIATE`. Global logout invalidates all existing sessions for that user and increments the auth generation, cancelling issuance already in progress. Another user's sessions remain intact. This is an auth-specific transaction boundary, not the future financial transaction adapter.
+- All API responses are non-cacheable and carry a generated `X-Request-ID`. Error bodies are `{error:{code,message_bn,request_id}}`. Foundation codes: `AUTH_REQUIRED` (401, Bearer challenge), `INVALID_INPUT` (422), `DEPENDENCY_UNAVAILABLE` (503), `INTERNAL_ERROR` (500). Diagnostics omit credentials, SQL and business data. Health retains its `{status}` contract.
+- Synthetic identity verifiers and dependency overrides are accepted only with explicit `APP_ENVIRONMENT=test`; application creation/startup rejects them in development/production. Production code includes no synthetic verifier implementation.
+
+| Method and path | Input / authorization | Result |
+|---|---|---|
+| `GET /api/v1/me` | Active verified Bearer session | 200 `{user_id,shop:null,capabilities:[]}`; shop/capability behavior expands only with its approved phase. |
+| `POST /api/v1/auth/logout` | Active verified Bearer session; absent/null/empty JSON body | 204, revokes the current device session. |
+| `POST /api/v1/auth/logout-all` | Active verified Bearer session; absent/null/empty JSON body | 204, revokes the caller's sessions across devices. |
+
+Logout bodies reject extra fields, including owner/shop IDs. Reusing a revoked token returns 401. Schema changes are explicit Alembic operations; startup never creates tables. An unmigrated database now returns 503 from readiness. PostgreSQL parity is untested and requires a later approved phase.
 
 ### Shop and khata
 
