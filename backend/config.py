@@ -30,10 +30,11 @@ class Settings(BaseSettings):
     smtp_from_email: EmailStr = "no-reply@example.com"
     public_base_url: AnyHttpUrl = "http://127.0.0.1:8001"
     evidence_storage_path: Path = BACKEND_DIR / ".local" / "evidence"
+    account_export_path: Path = BACKEND_DIR / ".local" / "exports"
 
-    @field_validator("evidence_storage_path")
+    @field_validator("evidence_storage_path", "account_export_path")
     @classmethod
-    def resolve_evidence_storage(cls, path: Path) -> Path:
+    def resolve_private_storage(cls, path: Path) -> Path:
         return (BACKEND_DIR / path).resolve()
 
     database_url: str = Field(default="sqlite+pysqlite:///./.local/hishabai.sqlite3", repr=False)

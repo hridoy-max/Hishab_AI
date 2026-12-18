@@ -4,7 +4,7 @@
 
 ## Evidence and current state
 
-The owner authorized incremental backend development with a mandatory permission gate after each part. Environment/health, password/session security, and the complete local signup -> Mailpit verification/resend -> login -> identity/logout flow are implemented. The current phase is based on published commit `b13dc13ef9e3048389c57991f4bb953c86c3943b` and remains uncommitted on `feat/verified-signup-login`. The previously uncommitted runtime note was preserved. Local SQLite is now explicitly migrated to `0002_signup` after backup; there are no users in the developer database. Password recovery and session refresh are now implemented on the same branch. Migration `0003_recovery_refresh` was verified on disposable SQLite databases. Shop bootstrap and owner-scoped lookup through /me are implemented. Customer ledger and manual posting are now implemented. Entry revisions and dependent corrections are implemented. Daily and outstanding reports, entry CSV export, product catalog, supplier masters, purchasing, receiving and supplier settlement are implemented.
+The authorized local backend scope is implemented and verified. There are 71 OpenAPI operations and no open endpoint in the tracker. The working tree is based on `9993b1f449a415c22618c526d6d8e7af1173c171` on `feat/verified-signup-login`, with subsequent phases uncommitted. The developer SQLite database was last recorded at `0002_signup`. Disposable test databases were verified through `0023_customer_writeoffs`. Frontend work is stopped pending the owner's explicit approval.
 
 - [x] Owner explicitly confirmed this is a new project with only a uv environment prepared.
 - [x] Read all four supplied documents, the manifest and greeting script; inspected repository files and Git status before edits.
@@ -13,15 +13,15 @@ The owner authorized incremental backend development with a mandatory permission
 - [x] Phase 0 repository inspection. Initially no backend application existed. The environment setup below now supplies app/config/database files, Alembic infrastructure and setup tests; the first subsequent part adds only public health endpoints.
 - [~] Phase 1 contract reconciliation. Product invariants are substantial; identity and module-specific contracts remain open below.
 - [x] Phase 2 environment setup. Created and verified the flat backend environment, local .venv/.env/.local, shared ORM metadata, Alembic environment and 13 setup tests. This is not feature or full-backend completion.
-- [~] Phase 3 backend modules: health, password/session foundation and verified signup/public login, password recovery and refresh, and shop bootstrap, customer ledger and manual posting, revisions and dependent corrections, daily/outstanding reports, entry CSV export, product catalog, suppliers, purchasing, receiving, supplier settlement, itemized sales, returns, invoice corrections and inventory adjustments complete; stock planning, imports, assistant and remaining operations pending. Stop for owner permission before the next part.
-- [ ] Phase 4 full SQLite verification; PostgreSQL parity requires its own later isolated environment.
-- [ ] Phase 5 backend completion report with actual results.
+- [x] Phase 3 authorized backend modules complete.
+- [x] Phase 4 full local SQLite verification. PostgreSQL parity requires its own later isolated environment.
+- [x] Phase 5 backend completion report below.
 - [ ] Phase 6 stop and record explicit frontend approval.
 - [ ] Phase 7 frontend development after approval.
 - [ ] Phase 8 integrated application verification.
 - [ ] Phase 9 isolated PostgreSQL rehearsal and approved Supabase cutover.
 
-Status: [x] completed for this setup task, [~] unresolved work, [ ] not started. Earlier documents reported a different review workspace and isolated SQLite probes. Those probes were not rerun here and do not verify this application's behavior. Only the explicitly recorded parts are implemented; no full-backend completion or frontend approval is implied.
+Status: [x] completed, [~] unresolved work, [ ] pending. The completion report below covers the authorized local backend. Frontend, deferred capabilities and production verification have their own gates.
 
 ## Readiness review — 26 November 2026
 
@@ -45,7 +45,7 @@ This is a historical readiness review; R01/R02 and the current ledgers below hav
 
 | ID / gate | Finding grounded in the supplied spec | Required resolution or evidence |
 |---|---|---|
-| R01 - identity/shop | App-managed signup, Mailpit verification/resend, public login, identity and device/global logout implemented. | Recovery and refresh are implemented. Shop bootstrap is implemented. Customer ledger and posting are implemented. Revisions and dependent corrections are implemented. Next approval: extracted record review and reconciliation. Real SMTP configuration exists but no production provider was contacted. |
+| R01 - identity/shop | App-managed signup, Mailpit verification/resend, public login, identity and device/global logout implemented. | Recovery and refresh are implemented. Shop bootstrap is implemented. Customer ledger and posting are implemented. Revisions and dependent corrections are implemented. Next approval: frontend development after the backend completion report. Real SMTP configuration exists but no production provider was contacted. |
 | R02 - foundation | Environment and identity foundation complete, with 0001_identity migration and synthetic-verifier startup protection. | Financial writer/retry adapter and domain constraints remain future work. Auth transaction tests do not establish financial correctness. |
 | R03 — ledger | Entry kinds are described in prose; the API exposes a generic kind. Unique active cash/day and explicit zero exist in prose but the daily cash create/revise operation is not precisely defined. | Freeze discriminated entry schemas, customer/category requirements, cash-total replacement/revision semantics and zero exceptions. Verify opening is first/once, including onboarding with zero and a later attempted opening. Obtain approval for financial choices. |
 | R04 — ledger/sales | Money bounds exist for normal entries, but invoice totals, aggregate balance bounds, quantity maximums, conversion representability and precision limits are unspecified. SQLite storage is limited to thousandths. | Specify field and aggregate bounds, supported product precision, conversion rounding/rejection rules and overflow checks. Provide integer/decimal boundary fixtures; do not round incompatible quantities silently. |
@@ -78,9 +78,9 @@ This is a historical readiness review; R01/R02 and the current ledgers below hav
 | Area | Actual evidence | Next verification |
 |---|---|---|
 | Python / SQLite runtime | Existing init/ interpreter reports Python 3.11.15 and SQLite 3.50.4. | Verify actual application connection setup, constraints and BEGIN IMMEDIATE behavior once implemented. |
-| Database infrastructure | Migrations through `0013_durable_extraction` tested on disposable SQLite files, including preservation of existing ledger entries and receipts. The developer SQLite database was last migrated to `0002_signup`. | Apply pending revisions to the developer file before starting the updated backend. |
+| Database infrastructure | Migrations through `0023_customer_writeoffs` tested on disposable SQLite files, including preservation of existing ledger entries and receipts. The developer SQLite database was last migrated to `0002_signup`. | Apply pending revisions to the developer file before starting the updated backend. |
 | PostgreSQL parity / Supabase | No connection or deployment performed. | Later approved isolated parity/rehearsal environment. |
-| Backend suite | Full suite with real Mailpit passed 179 tests with zero skips. | PostgreSQL verification remains future work. |
+| Backend suite | Full suite with real Mailpit passed 194 tests with zero skips. | PostgreSQL verification remains future work. |
 | Frontend / E2E | Not started; approval pending. | Backend completion report, explicit approval, then integration tests. |
 
 ## Endpoint tracker
@@ -113,7 +113,7 @@ Each row corresponds to the planned inventory. Paths are relative to /api/v1 exc
 | POST | `/entries/{id}/revisions` | Amend or void | Implemented | Passed |
 | POST | `/correction-plans` | Preview dependent correction | Implemented | Passed |
 | POST | `/correction-plans/{id}/commit` | Confirm correction group | Implemented | Passed |
-| POST | `/customers/{id}/writeoffs` | Forgive part of unpaid debt | Not implemented | Not run |
+| POST | `/customers/{id}/writeoffs` | Forgive unpaid debt | Implemented | Passed |
 | GET | `/reports/daily` | Daily operating report | Implemented | Passed |
 | GET | `/reports/outstanding` | Total positive dues | Implemented | Passed |
 | GET | `/exports/entries.csv` | Download filtered entries | Implemented | Passed |
@@ -131,30 +131,30 @@ Each row corresponds to the planned inventory. Paths are relative to /api/v1 exc
 | POST | `/shop/sales-mode/activate` | Switch recording mode | Implemented | Passed |
 | GET | `/inventory/summary` | Read current inventory | Implemented | Passed |
 | GET | `/inventory/products/{id}/movements` | Trace stock history | Implemented | Passed |
-| PATCH | `/products/{id}/reorder-settings` | Set planning assumptions | Not implemented | Not run |
+| PATCH | `/products/{id}/reorder-settings` | Set planning assumptions | Implemented | Passed |
 | POST | `/migration/sessions` | Start a private import | Implemented | Passed |
 | POST | `/migration/sessions/{id}/files` | Attach evidence | Implemented | Passed |
 | POST | `/migration/sessions/{id}/analyze` | Queue extraction | Implemented | Passed |
 | GET | `/migration/sessions/{id}` | Poll session progress | Implemented | Passed |
-| GET | `/migration/sessions/{id}/records` | Inspect raw extracted evidence | Implemented | Passed |
-| PATCH | `/migration/sessions/{id}/records/{record_id}` | Correct extraction | Not implemented | Not run |
-| POST | `/migration/sessions/{id}/decisions` | Decide eligibility | Not implemented | Not run |
-| POST | `/migration/sessions/{id}/plans` | Calculate dry run | Not implemented | Not run |
-| POST | `/migration/plans/{id}/approve` | Approve exact plan | Not implemented | Not run |
-| POST | `/migration/sessions/{id}/commit` | Apply approved plan | Not implemented | Not run |
-| GET | `/migration/sessions/{id}/report` | Reconcile import outcome | Not implemented | Not run |
-| GET | `/reports/product-performance` | Revenue, cost and gross margin | Not implemented | Not run |
-| GET | `/reports/demand` | Demand and coverage | Not implemented | Not run |
-| GET | `/reports/reorder` | Explain reorder quantity | Not implemented | Not run |
-| GET | `/notifications` | List in-app alerts | Not implemented | Not run |
-| PATCH | `/notifications/{id}` | Read/dismiss/snooze | Not implemented | Not run |
-| POST | `/assistant/query` | Answer from authorized reports | Not implemented | Not run |
-| POST | `/account/export` | Request complete data export | Not implemented | Not run |
-| GET | `/account/export/{id}` | Poll or retrieve export | Not implemented | Not run |
-| POST | `/account/privacy-requests` | Record data request | Not implemented | Not run |
+| GET | `/migration/sessions/{id}/records` | Inspect extracted evidence and current review | Implemented | Passed |
+| PATCH | `/migration/sessions/{id}/records/{record_id}` | Correct extraction | Implemented | Passed |
+| POST | `/migration/sessions/{id}/decisions` | Decide eligibility | Implemented | Passed |
+| POST | `/migration/sessions/{id}/plans` | Preview customer openings | Implemented | Passed |
+| POST | `/migration/plans/{id}/approve` | Approve exact opening plan | Implemented | Passed |
+| POST | `/migration/sessions/{id}/commit` | Queue approved customer openings and inspect progress | Implemented | Passed |
+| GET | `/migration/sessions/{id}/report` | Reconcile opening import outcomes | Implemented | Passed |
+| GET | `/reports/product-performance` | Revenue, cost and gross margin | Implemented | Passed |
+| GET | `/reports/demand` | Observed demand and coverage | Implemented | Passed |
+| GET | `/reports/reorder` | Explain reorder quantity | Implemented | Passed |
+| GET | `/notifications` | List in-app alerts | Implemented | Passed |
+| PATCH | `/notifications/{id}` | Read/dismiss/snooze | Implemented | Passed |
+| POST | `/assistant/query` | Answer locally from authorized reports | Implemented | Passed |
+| POST | `/account/export` | Request private shop export | Implemented | Passed |
+| GET | `/account/export/{id}` | Poll or download export | Implemented | Passed |
+| POST | `/account/privacy-requests` | Record privacy request for review | Implemented | Passed |
 | POST | `/purchase-receipts/{id}/returns` | Return purchased goods | Implemented | Passed |
 | POST | `/inventory/adjustments` | Open stock, count or register damage | Implemented | Passed |
-| PUT | `/shop/day-coverage/{date}` | Confirm recording completeness | Not implemented | Not run |
+| PUT | `/shop/day-coverage/{date}` | Confirm recording completeness | Implemented | Passed |
 | POST | `/migration/sessions/{id}/cancel` | Stop pending extraction | Implemented | Passed |
 | GET | `/migration/sessions/{id}/files/{file_id}` | Inspect original evidence | Implemented | Passed |
 | GET | `/sales/{id}` | Inspect original invoice for return | Implemented | Passed |
@@ -333,7 +333,7 @@ Documentation-only cleanup corrects three encoding artifacts in the auth contrac
 
 ## Next actionable work
 
-1. Request explicit approval for extracted record review and reconciliation. Confirm candidate fields, how corrections preserve raw evidence, and which review decisions are required before a posting plan can be prepared.
+1. Stop after the backend completion report and ask explicitly for frontend approval.
 2. Preserve the full-backend completion, frontend approval and PostgreSQL migration gates.
 
 ## Local endpoint inspection server - 2 December 2026
@@ -677,3 +677,271 @@ The owner authorized the next backend part and waived a separate start confirmat
 The specification defines versioned corrections and eligibility decisions. The allowed corrections and the decision that makes a record eligible for planning still need a product rule. For a first release, the proposed contract is to preserve the original content, append owner corrections to a versioned candidate, and require an explicit owner decision before the candidate can enter a posting plan. Archive would exclude the candidate. A later correction would clear its eligibility until the owner reviews the new version. Approval, balance changes and posting would remain separate operations.
 
 Before implementing, confirm whether the first release should review customer-ledger candidates only or include supplier, inventory and sales candidates. Implement the agreed candidate schema and versioned correction and decision routes, extend the existing record list, then verify stale versions, tenant isolation and correction after a decision on SQLite. No source code, migration or test change was made during this contract review. The verified baseline remains 179 tests passed.
+
+## Customer ledger evidence review — 18 December 2026
+
+The owner approved the customer-ledger-first scope. Migration `0014_evidence_review` introduces append-only owner revisions tied to the raw record. Owners can replace a candidate, mark the current candidate eligible, or archive a record. Corrections clear prior eligibility. Decisions validate record and customer mapping versions under the SQLite write lock. Decision batches commit atomically. Canceled sessions retain read access to review history's latest state. No review operation creates financial effects.
+
+Two API operations were added and the existing records list now includes record ID, version, candidate and review status. The tracker shows **55 implemented and 16 pending** operations. Supplier, inventory and itemized sales candidates remain out of scope for this release.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_extraction.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-review-target-final` | 33 passed in 31.87s. Earlier targeted runs stopped at stale exact table inventories in the setup test. Both inventories now include the review table, and Alembic reports no schema drift. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-review-final` | **180 passed in 216.44s**, zero failures or skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend` and `git diff --check` | Passed. |
+
+The work is based on `9993b1f449a415c22618c526d6d8e7af1173c171` on `feat/verified-signup-login`. The developer database and credential-bearing environment files were untouched. PostgreSQL parity remains unverified. Changes are uncommitted.
+
+Next dependency: owner approval for customer ledger import dry-run planning.
+
+## Customer ledger dry-run contract review — 18 December 2026
+
+The owner authorized dry-run planning. Reviewed the existing customer posting and allocation rules, the versioned evidence eligibility service, and the planned `POST /migration/sessions/{id}/plans` contract. The code has no import plan endpoint. Existing customer creation can post an opening balance, so a second opening from the imported ledger could double-count debt.
+
+The specification allows an agreed opening at cutover or full transaction replay. The first-release choice remains open. Proposed opening-only scope: use one owner-confirmed opening per customer at cutover, block customers with existing ledger entries, and flag transaction history for a future replay phase. A replay release also needs verified ordering, owner-confirmed event grouping, opening/closing reconciliation and explicit handling of overlap with live transactions.
+
+After the mode is chosen, implement the session-scoped plan endpoint using current eligible record versions and shop-scoped customer mappings. Freeze those inputs and the calculated effects in a server-hashed preview. Test stale versions, tenant isolation, overlapping openings and absence of live postings. No source code or migration changed during this review. The prior full verification remains 180 passing tests.
+
+## Opening-only customer import preview — 18 December 2026
+
+The owner delegated the mode choice. Implemented the opening-only preview. Each opening uses explicitly grouped eligible evidence from the final day of the source period and a later cutover date. Existing customer ledger entries, separate groups for the same customer, inconsistent evidence, incomplete extraction and replay records produce blocking exceptions. The preview writes its hashed snapshot and idempotency receipt only. It does not approve or post a plan. Migration `0015_opening_import_plans` makes the snapshots append-only. The tracker now has 56 implemented and 15 pending operations.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_extraction.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-opening-plan-target` | 34 passed in 34.18s. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-opening-plan-full` | **181 passed in 209.03s**, zero failures or skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend` and `git diff --check` | Passed. |
+
+Verified on disposable SQLite. The developer database and credential-bearing environment files were untouched. Changes are uncommitted, alongside the preceding review work, on `feat/verified-signup-login` at `9993b1f449a415c22618c526d6d8e7af1173c171`. PostgreSQL parity remains unverified.
+
+Next dependency: owner approval to implement approval of an exact, revalidated opening import plan.
+
+## Approval of customer opening import plans — 18 December 2026
+
+The owner authorized the plan-approval phase. Added `POST /api/v1/migration/plans/{plan_id}/approve` and migration `0016_opening_plan_approvals`. The owner provides the exact preview hash and explicit confirmation. The server rebuilds the snapshot under the SQLite writer lock, rejects blocked or stale plans, and checks each distinct selected original against its checksum. The immutable receipt records the owner, hash and approval time. A repeat approval of the same still-current plan returns the existing receipt. No ledger or stock entries are created. The tracker has 57 implemented and 14 pending operations.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_extraction.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-opening-approval-target` | 34 passed in 34.87s. The extended import test checks the exact hash, explicit confirmation, tenant isolation, blocked plans, corrupted originals, stable receipt, stale records and new ledger activity. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-opening-approval-full` | **181 passed in 200.57s**, zero failures or skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend` and `git diff --check` | Passed. |
+
+Verified on disposable SQLite. The developer database and credential-bearing environment files were untouched. PostgreSQL parity remains unverified. Changes are uncommitted alongside the preceding evidence review and preview work on `feat/verified-signup-login` at `9993b1f449a415c22618c526d6d8e7af1173c171`.
+
+Next dependency: owner approval to implement execution of approved customer opening import plans.
+
+## Approved opening import execution contract review — 18 December 2026
+
+The owner authorized starting execution. Reviewed the approved plan snapshot and receipt, the proposed session commit and report routes, the extraction worker's existing lease pattern, and the ledger's opening and transaction rules. The ready approval currently retains the proposed cutover date. The live ledger derives its business date and occurrence order from the Dhaka clock after acquiring the SQLite write lock. Treating an older cutover date as a live posting date would change historical reports and requires an explicit historical date-only ordering policy.
+
+Proposed first release: post only when the approved cutover date is the current Dhaka business date. Keep the original historical date in evidence and require a fresh preview and approval if the cutover day has passed. Once the date policy is confirmed, implement the durable commit route with one independently recoverable batch per customer, a scoped immutable link from each approved effect to its single ledger entry, and transactional rollback of both when writing fails. Recheck the approved snapshot, source availability, existing ledger history and cancellation before each write. Verify retries, duplicate prevention, date boundaries and tenant isolation with synthetic SQLite fixtures.
+
+No source code or migration changed during this review. The prior full verification remains 181 passing tests. The posting-date rule is the remaining decision before implementing financial writes.
+
+## Execution of approved customer openings — 18 December 2026
+
+The owner approved posting on the approved Dhaka cutover day only. Added the owner-authenticated commit endpoint and migration `0017_opening_import_batches`. The standalone worker loads one durable customer batch under the SQLite write reservation and rechecks the approval, current eligible review versions, file integrity, cancellation, owner and ledger history. The normal ledger opening and the unique batch receipt commit together. Pending batches retry after transient storage errors and stop after the cutover day. Canceled sessions preserve completed openings. Repeating the approved commit request returns current batch results. The tracker has 58 implemented and 13 pending operations.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_extraction.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-opening-execution-contract` | 35 passed in 45.18s. The first targeted run advanced the API clock beyond the fixture token lifetime while testing an expired cutover. The corrected fixture uses a past approved date and the worker clock separately. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-opening-execution-full` | **182 passed in 227.09s**, zero failures or skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend` and `git diff --check` | Passed. |
+
+Verified on disposable SQLite, including rollback between ledger insertion and receipt update, retry without duplicate postings, date boundaries, tenant isolation, and cancellation after partial success. The developer database and credential-bearing environment files were untouched. PostgreSQL parity remains unverified. Changes are uncommitted alongside the earlier import work on `feat/verified-signup-login` at `9993b1f449a415c22618c526d6d8e7af1173c171`.
+
+Next dependency: owner approval to implement the customer opening import reconciliation report.
+
+## Customer opening import reconciliation report — 18 December 2026
+
+The owner approved the reconciliation report. Added `GET /api/v1/migration/sessions/{session_id}/report`. The owner-scoped read transaction reconciles frozen plan effects with durable batch receipts, authoritative posted ledger entries and their latest revisions. It exposes whole-session posted and effective totals, current review counts including archive, and per-plan results with evidence references and approval differences. The endpoint supports a plan filter and a signed plan cursor. It does not write financial data. The tracker has 59 implemented and 12 pending operations.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_extraction.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-import-reconciliation-target` | 35 passed in 41.33s. The extended import test covers empty and partial reports, cancellation, archived evidence, revisions, pagination and tenant denial. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-import-reconciliation-full` | **182 passed in 209.62s**, zero failures or skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend` and `git diff --check` | Passed. |
+
+No schema migration was needed. The developer database and credential-bearing environment files were untouched. PostgreSQL parity remains unverified. Changes are uncommitted alongside preceding import work on `feat/verified-signup-login` at `9993b1f449a415c22618c526d6d8e7af1173c171`.
+
+Next dependency: owner approval to implement shop day coverage for analytics.
+
+## Shop day coverage — 18 December 2026
+
+The owner approved shop day coverage. Added the owner-authenticated `PUT /api/v1/shop/day-coverage/{date}` endpoint and migration `0018_shop_day_coverage`. Only past Dhaka business dates accept confirmation. The owner explicitly selects open, closed or unknown and a compatible recording state. Version checks reserve the SQLite writer, then append the confirmation with its actor and timestamp. Daily reports now show coverage and distinguish a confirmed complete open day with zero sales from a day without enough evidence. Confirmations do not create ledger rows. The tracker has 60 implemented and 11 pending operations.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_reports.py backend/tests/test_sales.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-day-coverage-contract` | 38 passed in 33.43s. An earlier test expected 201 from the existing sales-mode activation endpoint. The fixture now expects its documented 200 response. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-day-coverage-full` | **184 passed in 219.84s**, zero failures or skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend` and `git diff --check` | Passed. |
+
+Verified on disposable SQLite. The developer database and credential-bearing environment files were untouched. PostgreSQL parity remains unverified. Changes are uncommitted alongside preceding work on `feat/verified-signup-login` at `9993b1f449a415c22618c526d6d8e7af1173c171`.
+
+Next dependency: owner approval to implement product performance reporting.
+
+## Product performance reporting — 18 December 2026
+
+The owner approved product performance reporting. Added the shop-scoped read-only route `GET /api/v1/reports/product-performance`. It calculates one product's recorded net revenue, discounts, returns, posted price deltas, quantities and frozen cost allocations over up to 366 inclusive Dhaka business dates. Price corrections compare with the previous line revision even when it is outside the selected window. Damaged return loss is separate. Gross profit and margin require complete recording and known costs. The tracker has 61 implemented and 10 pending endpoints.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_returns.py backend/tests/test_inventory.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-product-performance-contract` | 36 passed in 31.57s. An earlier run stopped because two synthetic products used the same fixture SKU and barcode. The corrected fixture uses distinct identifiers. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-product-performance-full` | **185 passed in 244.19s**, zero failures or skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend` and `git diff --check` | Passed. |
+
+No schema migration was needed. Verified with disposable SQLite. The developer database and credential-bearing environment files were untouched. PostgreSQL parity remains unverified. Changes are uncommitted alongside preceding work on `feat/verified-signup-login` at `9993b1f449a415c22618c526d6d8e7af1173c171`.
+
+Next dependency: owner approval to implement product demand and coverage reporting.
+
+## Observed product demand and coverage — 18 December 2026
+
+The owner approved product demand and coverage reporting. Added the owner-scoped `GET /api/v1/reports/demand` route. It combines versioned day coverage with running sellable inventory from the stock journal and records actual itemized sales in base units. Complete itemized open days with known positive stock at every journal point are eligible. Stockout evidence is exposed independently of recording status. The trailing mean requires 14 eligible days in 28, and the historical error uses only the preceding 28 days for each eligible test observation. Future forecasts are not used for planning by this endpoint. The tracker has 62 implemented and 9 pending endpoints.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_sales.py backend/tests/test_inventory.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-demand-target` | 36 passed in 37.43s. The demand test covers confirmed zero, stockout and unknown stock, closed and incomplete days, tenant denial, and the rolling baseline calculation. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-demand-full` | **186 passed in 232.59s**, zero failures or skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend` and `git diff --check` | Passed. |
+
+No schema migration was needed. Verified with disposable SQLite. The developer database and credential-bearing environment files were untouched. PostgreSQL parity remains unverified. Changes are uncommitted alongside preceding work on `feat/verified-signup-login` at `9993b1f449a415c22618c526d6d8e7af1173c171`.
+
+Next dependency: owner approval to implement product reorder settings.
+
+## Product reorder settings — 18 December 2026
+
+The owner approved product reorder settings. Added the owner-authenticated `PATCH /api/v1/products/{product_id}/reorder-settings` and migration `0019_product_reorder_settings`. Settings use independent optimistic versions and a checked catalog unit version. Stored quantities use integer thousandths of the product base unit. Product detail exposes the settings and flags reconfirmation when the base unit or precision changes. Archived products reject settings writes. Saving settings does not calculate a recommendation or post an order. The tracker has 63 implemented and 8 pending endpoints.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_catalog.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-reorder-settings-target` | 33 passed in 21.54s. The tests cover precision, positive packs, zero buffer and minimum order, version conflicts, tenant isolation, archived products, and reconfirmation after unit changes. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-reorder-settings-full` | **187 passed in 230.11s**, zero failures or skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend` and `git diff --check` | Passed. |
+
+Verified on disposable SQLite. The developer database and credential-bearing environment files were untouched. PostgreSQL parity remains unverified. Changes are uncommitted alongside preceding work on `feat/verified-signup-login` at `9993b1f449a415c22618c526d6d8e7af1173c171`.
+
+Next dependency: owner approval to implement product reorder recommendations.
+
+## Product reorder recommendation contract review — 18 December 2026
+
+The owner authorized the recommendation phase. Reviewed the observed demand and stock journal, versioned reorder settings, purchasing and receiving rules, and the planned `GET /reports/reorder` contract. Existing purchase orders have an optional expected receipt date and scoped posted quantities. They have no separate supplier confirmation status. The demand report exposes a historical rolling mean and baseline error. No qualification threshold for using that mean in planning has been approved.
+
+Proposed first release: use the rolling mean from at least 14 eligible days in the last 28 as the planning rate. If coverage is insufficient, show the reason without suggesting a quantity. Treat owner-created open or partially received orders with a date from today through the horizon as expected inbound and count only the unreceived quantity. Exclude undated and overdue quantities. Test the projected position before each receipt, then apply safety stock and round only positive shortfalls to minimum order and pack. The report would never create a purchase order.
+
+After the owner confirms the planning rate and inbound authority, implement the read-only report against current settings and the shop's ledger in one snapshot. Verify coverage gaps, undated and overdue orders, early shortages, zero and pack rounding, and tenant isolation. No source code or schema changed. The prior full suite remains 187 passing tests.
+
+## Product reorder recommendations — 18 December 2026
+
+The owner approved the observed-demand rate and dated inbound policy. Added the owner-scoped `GET /api/v1/reports/reorder`. It uses the exact mean from at least 14 eligible days in the 28 completed days before the current Dhaka business date. It counts only the unreceived portion of dated orders within the horizon and distinguishes stock shortages before a new order could arrive. The positive safety-stock shortfall is rounded to satisfy MOQ and pack size. The report preserves zero recommendations and withholds quantities for incomplete evidence or unusable settings. It creates no orders. The tracker has 64 implemented and 7 pending endpoints.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_sales.py backend/tests/test_inventory.py backend/tests/test_purchasing.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-reorder-report-target` | 40 passed in 20.99s. Tests cover late inbound, early shortage, partial receiving, excluded orders, missing settings and evidence, zero order, pack rounding and tenant isolation. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-reorder-report-full` | **187 passed in 118.08s**, zero failures or skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend` and `git diff --check` | Passed. |
+
+No schema migration was needed. Verified with disposable SQLite. Historical reorder snapshots are outside the current-date report. The developer database and credential-bearing environment files were untouched. PostgreSQL parity remains unverified. Changes are uncommitted alongside preceding work on `feat/verified-signup-login` at `9993b1f449a415c22618c526d6d8e7af1173c171`.
+
+Next dependency: owner approval to implement stock alerts and notification state.
+
+## Stock alert contract review — 18 December 2026
+
+The owner authorized starting stock alerts. Reviewed the sellable-stock journal, the reorder report and the planned notification routes. The project has no alert persistence or notification workflow yet. The specification requires one active episode per shop, product and condition, recovery before recurrence, and independent read, dismiss and snooze state. The initial trigger set and delivery cadence remain open.
+
+Proposed first release: create an in-app stockout episode when a product with stock history reaches zero sellable stock, and a separate projected-shortage episode when a current reorder report shows a shortage before a new order can arrive. Check periodically using the existing local worker process. Reuse an active episode until the underlying condition clears. An owner's read or dismiss action does not clear it, and snooze hides it until the supplied time. Missing or unconfirmed data cannot create a projected-shortage alert. Keep delivery inside the app.
+
+After these trigger and cadence decisions are confirmed, implement durable condition and interaction state, the owner-scoped list and update routes, and synthetic tests for recurrence, cancellation of snooze, tenant denial, and stale versions. No source code, migration, or tests changed during this review. The prior full suite remains 187 passing tests.
+
+## In-app stock alerts — 18 December 2026
+
+The owner approved stockout and projected-shortage alerts, periodic checks and independent read, dismissal and snooze state. Added both notification routes and migration `0020_stock_alert_episodes`. A unique partial index and SQLite writer reservation enforce one unresolved episode per shop, product and kind. The continuous worker scans one product at a time, with a 60-second pause between scans. Recovery closes an episode and recurrence starts a new one. Absent or stale projection evidence hides the episode from active views while preserving its history. The tracker has 66 implemented and 5 pending endpoints.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_inventory.py backend/tests/test_sales.py backend/tests/test_setup.py backend/tests/test_health.py backend/tests/test_auth.py --maxfail=1 --tb=short --basetemp .local/pytest-stock-alerts-contract` | 76 passed in 49.10s. An earlier test caught use of carrying value as a stock-history indicator. The worker now uses the stock journal's version, including zero-count observations. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-stock-alerts-full` | **188 passed in 126.28s**, zero failures or skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend` and `git diff --check` | Passed. |
+
+Verified on disposable SQLite. The worker observes conditions at scan time, so a condition that starts and clears between scans can be missed. No external delivery was added. The developer database and credential-bearing environment files were untouched. PostgreSQL parity remains unverified. Changes are uncommitted alongside earlier work on `feat/verified-signup-login` at `9993b1f449a415c22618c526d6d8e7af1173c171`.
+
+Next dependency: owner approval to implement text assistant routing to authorized reports.
+
+## Local text assistant — 18 December 2026
+
+The owner approved local text routing to authoritative reports. Added the owner-authenticated `POST /api/v1/assistant/query` endpoint with fixed Bengali and English phrase matching, scoped record selection, typed metrics, clarification responses and fixed report drill-downs. The daily report exposes recorded new due from effective credit-sale ledger entries, including checkout dues in itemized mode. The assistant preserves unknown values, runs read-only and does not call an external model. The tracker has 67 implemented and 4 pending endpoints.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_assistant.py backend/tests/test_reports.py backend/tests/test_auth.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-text-assistant-target` | 74 passed in 20.63s. Coverage includes duplicate names, foreign identifiers, unsupported and ambiguous requests, matching authoritative report values, and no ledger writes. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-text-assistant-full` | **190 passed in 117.95s**, zero failures or skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend` and `git diff --check` | Passed. |
+
+No schema migration was needed. Only supported phrases are interpreted and model fallback remains separately gated. The developer database and credential-bearing environment files were untouched. PostgreSQL parity remains unverified. Changes are uncommitted alongside earlier work on `feat/verified-signup-login` at `9993b1f449a415c22618c526d6d8e7af1173c171`.
+
+Next dependency: owner approval to implement private account data export.
+
+## Private account export contract review — 18 December 2026
+
+The owner authorized the account export phase. Reviewed the existing ledger CSV, shop-scoped transaction and evidence stores, and the planned export routes. Ledger CSV is period-limited and does not include the full set of owner data. The build specification calls for a complete shop archive with a checksum manifest and short-lived access. It leaves archive retention and delivery policy open.
+
+Proposed local policy: build a private ZIP with the shop's records, revisions, unresolved import records and original evidence. Include a manifest with per-file checksums. Exclude passwords, hashes, session and reset tokens, service credentials and data from other shops. The owner must have an active authenticated session to request the export, poll its status and download it. Retain the downloadable archive for 24 hours from completion. Then the worker removes the ZIP and keeps a minimal job and access audit. This policy concerns the export copy and does not change source data retention.
+
+After the owner confirms the scope and retention, add the durable export queue, private storage, worker publication and expiry, and owner-scoped download. Verify interruption recovery, checksum failures, expiry, revocation, and tenant denial using synthetic fixtures. No source code or schema changed during this review. The prior full suite remains 190 passing tests.
+
+## Private shop export — 18 December 2026
+
+The owner approved private ZIP content, active-owner access and 24-hour retention. Added both account export routes and migration `0021_account_exports`. The worker builds the archive from an allowlisted shop snapshot and immutable originals, with a checksum manifest and a fenced retryable job. Download checks the active owner before verification and again before recording authorization. The worker removes expired and abandoned archives. The tracker has 69 implemented and 2 pending endpoints.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_account_exports.py backend/tests/test_setup.py backend/tests/test_health.py backend/tests/test_auth.py --maxfail=1 --tb=short --basetemp .local/pytest-account-export-target` | 68 passed in 66.02s. Coverage includes tenant denial, lease recovery, artifact integrity, revoked sessions, expiry and source data preservation. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-account-export-final` | **192 passed in 425.80s**, zero failures or skips. Includes recovery when the worker is interrupted after the publication transaction commits. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend` and `git diff --check` | Passed. |
+
+Verified on disposable SQLite. Download authorization expires at 24 hours even when the worker is stopped. Physical file removal depends on the continuous worker. The developer database and credential-bearing environment files were untouched. PostgreSQL verification remains pending. Changes are uncommitted alongside preceding work on `feat/verified-signup-login` at `9993b1f449a415c22618c526d6d8e7af1173c171`.
+
+Next dependency: owner approval to implement account privacy requests.
+
+## Account privacy request contract review — 18 December 2026
+
+The owner authorized the privacy request phase. Reviewed the account export and active-owner checks, the planned request endpoint, and readiness item R16. The endpoint is currently absent. The product specification calls for verified intake and an auditable case, while request types and what happens to source records remain undecided.
+
+Proposed first release: accept requests for access to data, correction, or erasure. Verify the active shop owner and record the submitted case, its request type, time, and optional short details. Return an opaque case ID. Keep intake local and leave every request pending review. Submitting a case would neither erase nor modify the shop's records, restrict login, or contact anyone externally. Handling or retention policy for real merchant records remains a separate decision.
+
+After the owner confirms the allowed request types and intake-only behavior, implement the route and durable case record. Verify ownership, revocation, duplicate submissions, validation, and preservation of ledger and evidence records. No source code or schema changed during this review. The prior full suite remains 192 passing tests.
+
+## Account privacy request intake — 18 December 2026
+
+The owner approved access, correction and erasure requests for manual review. Added `POST /api/v1/account/privacy-requests` and migration `0022_privacy_requests`. The protected route records the owner, type, optional private details and timestamp in an append-only case. The case and scoped idempotency receipt commit together. The response identifies the pending case and omits the private details. The endpoint cannot modify source records, close an account or trigger an external message. The tracker has 70 implemented and 1 pending endpoint.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_privacy.py backend/tests/test_account_exports.py backend/tests/test_setup.py backend/tests/test_health.py backend/tests/test_auth.py --maxfail=1 --tb=short --basetemp .local/pytest-privacy-intake-target` | 69 passed in 58.47s. Tests include shared-key tenant isolation, conflicting payloads, revocation, append-only cases and unchanged ledger and evidence. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-privacy-intake-full` | **193 passed in 332.58s**, zero failures or skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend` and `git diff --check` | Passed. |
+
+Verified on disposable SQLite. Privacy case resolution remains a separate policy and workflow. The developer database and credential-bearing environment files were untouched. PostgreSQL parity remains unverified. Changes are uncommitted alongside preceding work on `feat/verified-signup-login` at `9993b1f449a415c22618c526d6d8e7af1173c171`.
+
+Next dependency: owner approval to implement customer debt write-offs.
+
+## Customer debt write-offs — 18 December 2026
+
+The owner approved the final planned endpoint. Added `POST /api/v1/customers/{customer_id}/writeoffs` and migration `0023_customer_writeoffs`. After checking the customer version, the current Dhaka business date and explicit owner confirmation, the service uses the existing FIFO credit-adjustment rule, including the live due limit. The ledger entry, allocations, source audit row and idempotency receipt commit together. Entry detail and CSV identify the write-off source. Daily reports show effective write-offs separately from cash collections. Account exports include the business audit row.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_writeoffs.py backend/tests/test_ledger.py backend/tests/test_corrections.py backend/tests/test_reports.py backend/tests/test_account_exports.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-writeoffs-target` | 48 passed in 63.92s. Verified 900 collected plus 100 forgiven, FIFO allocation, no duplicate write, receipt rollback, isolation, stale versions, over-write-off rejection and later correction. |
+| With `PYTHONPATH` set to the absolute `.local` directory, `./backend/.venv/Scripts/python.exe -m pytest -q -p writeoff_coverage_plugin --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-writeoffs-full` | **194 passed in 295.60s**, zero failures or skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend` and `git diff --check` | Passed. |
+
+## Backend completion report — 18 December 2026
+
+**Scope and revision.** The authorized SQLite backend is complete on `feat/verified-signup-login`, based on local commit `9993b1f449a415c22618c526d6d8e7af1173c171`. The working tree includes uncommitted changes from evidence review through write-offs. No commit or push was made during this handoff.
+
+**Backend layout and modules.** `backend/app.py` registers FastAPI routers in `backend/routers/`. `config.py`, `database.py`, `table.py` and `schemas.py` define settings, storage and contracts. `backend/auth/` handles verified identity, login, recovery and sessions. Domain services cover shop catalog, customer and supplier ledgers, corrections, purchasing, stock, itemized sales, returns, evidence extraction and import, product and demand reports, alerts, local assistance, account export and privacy intake. `backend/alembic/versions/` contains the schema history. `backend/tests/` contains the backend suite. `backend/extraction_worker.py` runs local extraction, opening import, export and notification scanning.
+
+**Route and test results.** The instrumented suite matched all **71** OpenAPI operations to the route tracker and observed a successful HTTP response for every operation. **65** also had a client-error response in that run. The local `.local/backend-route-coverage.json` lists canonical methods, paths, observed statuses and test counts. It contains no request data. The suite exercised unit rules, file-backed SQLite, HTTP contracts, authentication and revocation, tenant isolation, idempotency, rollback and worker recovery with synthetic data. Statement coverage was unmeasured.
+
+**Database and deployment.** Alembic upgrade and model comparison passed on disposable SQLite through `0023_customer_writeoffs`. The developer database remains at its last recorded revision, `0002_signup`; no migration was applied to it during this task. The backend run, migration, Mailpit and worker commands are in [README.md](README.md#migrations-and-verification). The test suite used local Mailpit and did not contact a production SMTP service or a hosted database.
+
+**Separate work.** PostgreSQL parity and production migration, OCR, full history replay, model fallback, future operational forecasts and privacy request resolution remain outside the verified scope. Frontend development and integration have not started. Development stops here pending explicit frontend approval.

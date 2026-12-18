@@ -12,9 +12,12 @@ from pydantic import BaseModel
 from schemas import (
     MAX_BALANCE_PAISA,
     AllocationView,
+    CustomerAdjustment,
     CustomerCreate,
     CustomerSummary,
     CustomerUpdate,
+    CustomerWriteoffReceipt,
+    CustomerWriteoffRequest,
     EntryCreate,
     EntryReceipt,
     EntryView,
@@ -26,11 +29,13 @@ from table import (
     Customer,
     CustomerAllocation,
     CustomerIdentityRevision,
+    CustomerWriteoff,
     EntryRevision,
     LedgerEntry,
     LedgerWriteReceipt,
     SaleChange,
     SalesModeActivation,
+    Shop,
 )
 
 DHAKA = ZoneInfo("Asia/Dhaka")
@@ -464,3 +469,33 @@ def post_entry(db: Session, shop_id: UUID, now_us: int, body: EntryCreate) -> En
         allocations=allocations,
         as_of=datetime_at(now_us),
     )
+
+
+def post_writeoff(
+    db: Session, shop_id: UUID, customer_id: UUID, now_us: int, body: CustomerWriteoffRequest
+) -> CustomerWriteoffReceipt:
+    customer = get_customer(db, shop_id, customer_id)
+    if customer.version != body.expected_version:
+        raise conflict("VERSION_CONFLICT", "গ্রাহকের তথ্য বদলেছে। আবার যাচাই করুন।")
+    receipt = post_entry(
+        db,
+        shop_id,
+        now_us,
+        CustomerAdjustment(
+            kind="credit_adjustment",
+            customer_id=customer_id,
+            amount_paisa=body.amount_paisa,
+            expected_business_date=body.expected_business_date,
+            note=body.reason,
+        ),
+    )
+    db.add(
+        CustomerWriteoff(
+            shop_id=shop_id,
+            customer_id=customer_id,
+            entry_id=receipt.entry.id,
+            actor_id=db.get(Shop, shop_id).owner_id,
+            customer_version=customer.version,
+        )
+    )
+    return CustomerWriteoffReceipt(**receipt.model_dump(), group_id=receipt.entry.id)

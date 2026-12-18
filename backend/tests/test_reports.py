@@ -53,6 +53,55 @@ def test_daily_separates_cash_zero_and_missing_and_excludes_collections_from_sal
 
 
 @pytest.mark.integration
+def test_day_coverage_versions_distinguish_closed_unknown_and_confirmed_zero(ledger_app):
+    app, (token, other), _ = ledger_app
+    today = business_date_at(NOW)
+    day = (today - timedelta(days=1)).isoformat()
+    path = f"/shop/day-coverage/{day}"
+    query = {"date": day}
+    closed = {"open_status": "closed", "recording_status": "not_applicable", "expected_version": 0}
+    complete = {"open_status": "open", "recording_status": "complete", "expected_version": 1}
+    assert call(app, None, path, "PUT", json=closed).status_code == 401
+    assert (
+        call(app, token, f"/shop/day-coverage/{today.isoformat()}", "PUT", json=closed).json()[
+            "error"
+        ]["code"]
+        == "DAY_NOT_ENDED"
+    )
+    assert call(app, token, f"{path}T00:00:00", "PUT", json=closed).status_code == 422
+    assert (
+        call(app, token, path, "PUT", json={**closed, "recording_status": "complete"}).status_code
+        == 422
+    )
+    initial = call(app, token, DAILY, params=query).json()
+    assert initial["coverage"]["version"] == 0 and initial["recorded_sales_paisa"] is None
+    saved = call(app, token, path, "PUT", json=closed)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["version"] == 1 and saved.json()["confirmed_at"]
+    report = call(app, token, DAILY, params=query).json()
+    assert report["coverage"]["open_status"] == "closed" and report["recorded_sales_paisa"] is None
+    assert call(app, token, path, "PUT", json=closed).status_code == 409
+    assert call(app, other, path, "PUT", json=complete).status_code == 409
+    assert call(app, other, DAILY, params=query).json()["coverage"]["version"] == 0
+    assert call(app, token, path, "PUT", json=complete).json()["version"] == 2
+    report = call(app, token, DAILY, params=query).json()
+    assert report["recorded_sales_paisa"] == 0 and report["recorded_cash_sales_paisa"] is None
+    assert sum(report["counts_by_kind"].values()) == 0
+    assert (
+        call(
+            app,
+            token,
+            path,
+            "PUT",
+            json={**complete, "recording_status": "incomplete", "expected_version": 2},
+        ).status_code
+        == 200
+    )
+    report = call(app, token, DAILY, params=query).json()
+    assert report["recorded_sales_paisa"] is None and report["coverage"]["version"] == 3
+
+
+@pytest.mark.integration
 def test_daily_counts_later_revisions_for_original_dhaka_day(ledger_app, migrated_engine, owners):
     app, (token, _), clock = ledger_app
     cash = posting(app, token, "cash_sales", 200).json()["entry"]["id"]

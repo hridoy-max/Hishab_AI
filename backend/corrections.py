@@ -37,6 +37,7 @@ from sqlalchemy.orm import Session
 from table import (
     CorrectionGroup,
     CorrectionPlan,
+    CustomerWriteoff,
     EntryRevision,
     LedgerEntry,
     SaleChange,
@@ -129,11 +130,12 @@ def read_entry_detail(db: Session, shop_id: UUID, entry_id: UUID) -> EntryDetail
         _, _, allocations = project_customer(customer_history(db, shop_id, entry.customer_id))
         effective = allocations.get(entry.id, [])
     sale_id = source_sale_id(db, shop_id, entry_id)
+    writeoff = db.get(CustomerWriteoff, (shop_id, entry_id))
     return EntryDetail(
         entry=current,
         revisions=revisions,
-        source="sale" if sale_id else "manual",
-        source_id=sale_id,
+        source="writeoff" if writeoff else ("sale" if sale_id else "manual"),
+        source_id=entry_id if writeoff else sale_id,
         allocations=effective,
         original_allocations=original_allocations(db, entry),
     )

@@ -8,6 +8,7 @@ from typing import get_args
 from unicodedata import category, normalize
 from uuid import UUID
 
+from day_coverage import coverage_view
 from ledger import (
     LedgerError,
     business_date_at,
@@ -23,6 +24,7 @@ from sqlalchemy.orm import Session
 from table import (
     CorrectionGroup,
     Customer,
+    CustomerWriteoff,
     EntryRevision,
     LedgerEntry,
     SaleChange,
@@ -51,9 +53,19 @@ CSV_COLUMNS = (
 
 def effective_entries(db: Session, shop_id: UUID, date_from: date, date_to: date):
     rows = db.execute(
-        select(LedgerEntry, EntryRevision, func.coalesce(SaleInvoice.id, SaleChange.invoice_id))
+        select(
+            LedgerEntry,
+            EntryRevision,
+            func.coalesce(SaleInvoice.id, SaleChange.invoice_id),
+            CustomerWriteoff.entry_id,
+        )
         .select_from(LedgerEntry)
         .outerjoin(EntryRevision, latest_revision())
+        .outerjoin(
+            CustomerWriteoff,
+            (CustomerWriteoff.shop_id == LedgerEntry.shop_id)
+            & (CustomerWriteoff.entry_id == LedgerEntry.id),
+        )
         .outerjoin(
             SaleInvoice,
             (SaleInvoice.shop_id == LedgerEntry.shop_id)
@@ -69,14 +81,28 @@ def effective_entries(db: Session, shop_id: UUID, date_from: date, date_to: date
         )
         .order_by(LedgerEntry.occurred_at_us)
     )
-    return ((entry_view(entry, revision), sale_id) for entry, revision, sale_id in rows)
+    return (
+        (
+            entry_view(entry, revision),
+            "writeoff" if writeoff_id else ("sale" if sale_id else "manual"),
+            writeoff_id or sale_id,
+        )
+        for entry, revision, sale_id, writeoff_id in rows
+    )
 
 
 def daily_report(db: Session, shop_id: UUID, day: date, now_us: int) -> DailyReport:
+    coverage = coverage_view(db, shop_id, day)
+    confirmed_complete = coverage.recording_status == "complete"
     counts = dict.fromkeys(get_args(EntryKind), 0)
     totals = dict.fromkeys(counts, 0)
     itemized = uses_itemized_sales(db, shop_id, day)
-    for entry, _sale_id in effective_entries(db, shop_id, day, day):
+    new_due = writeoffs = 0
+    for entry, source, _source_id in effective_entries(db, shop_id, day, day):
+        if not entry.voided and entry.kind == "credit_sale":
+            new_due += entry.amount_paisa
+        if not entry.voided and source == "writeoff":
+            writeoffs += entry.amount_paisa
         if not entry.voided and not (itemized and entry.kind in {"cash_sales", "credit_sale"}):
             counts[entry.kind] += 1
             totals[entry.kind] += entry.amount_paisa
@@ -98,7 +124,7 @@ def daily_report(db: Session, shop_id: UUID, day: date, now_us: int) -> DailyRep
     cash = totals["cash_sales"] if counts["cash_sales"] else None
     invoice_count = tender = refunded = loss = known_loss = 0
     cogs = known_cogs = complete = None
-    sales = None if cash is None else cash + totals["credit_sale"]
+    sales = (cash or 0) + totals["credit_sale"] if cash is not None or confirmed_complete else None
     if itemized:
         invoices = db.execute(
             select(SaleInvoice.total_paisa, SaleInvoice.paid_paisa).where(
@@ -153,6 +179,9 @@ def daily_report(db: Session, shop_id: UUID, day: date, now_us: int) -> DailyRep
             damaged = [row for row in returned if row.condition == "damaged"]
             known_loss = sum(row.cost_paisa for row in damaged)
             loss = known_loss if not any(row.unknown_quantity_milli for row in damaged) else None
+        elif confirmed_complete:
+            sales = cogs = known_cogs = 0
+            complete = True
     return DailyReport(
         date=day,
         mode="itemized" if itemized else "legacy",
@@ -160,6 +189,9 @@ def daily_report(db: Session, shop_id: UUID, day: date, now_us: int) -> DailyRep
         totals_by_kind_paisa=totals,
         recorded_cash_sales_paisa=cash,
         recorded_sales_paisa=sales,
+        recorded_new_due_paisa=new_due,
+        recorded_writeoffs_paisa=writeoffs,
+        coverage=coverage,
         itemized_sale_count=invoice_count,
         itemized_tender_paisa=tender,
         cost_of_goods_paisa=cogs,
@@ -209,7 +241,7 @@ def entries_csv(db: Session, shop_id: UUID, date_from: date, date_to: date) -> b
     output = StringIO(newline="")
     writer = csv.writer(output)
     writer.writerow(CSV_COLUMNS)
-    for entry, sale_id in effective_entries(db, shop_id, date_from, date_to):
+    for entry, source, source_id in effective_entries(db, shop_id, date_from, date_to):
         writer.writerow(
             (
                 entry.id,
@@ -224,8 +256,8 @@ def entries_csv(db: Session, shop_id: UUID, date_from: date, date_to: date) -> b
                 spreadsheet_text(entry.note),
                 entry.version,
                 str(entry.voided).lower(),
-                "sale" if sale_id else "manual",
-                sale_id,
+                source,
+                source_id,
             )
         )
     return output.getvalue().encode("utf-8-sig")

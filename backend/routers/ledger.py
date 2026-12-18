@@ -25,6 +25,7 @@ from ledger import (
     ledger_scope,
     patch_customer,
     post_entry,
+    post_writeoff,
     receipted_post,
 )
 from schemas import (
@@ -38,6 +39,8 @@ from schemas import (
     CustomerLedger,
     CustomerSummary,
     CustomerUpdate,
+    CustomerWriteoffReceipt,
+    CustomerWriteoffRequest,
     EntryCreate,
     EntryDetail,
     EntryKind,
@@ -207,6 +210,27 @@ def customer_ledger(
         return CustomerLedger(
             **page.model_dump(), customer=customer, balance_paisa=customer.balance_paisa
         )
+
+
+@router.post(
+    "/customers/{customer_id}/writeoffs",
+    response_model=CustomerWriteoffReceipt,
+    status_code=201,
+    responses=REPLAY_HEADER,
+)
+def write_off_customer_due(
+    customer_id: UUID, body: CustomerWriteoffRequest, key: IdempotencyKey, ledger: LedgerRequestDep
+):
+    with ledger.scope(write=True) as (db, shop_id, now_us):
+        receipt, replay = receipted_post(
+            db,
+            shop_id,
+            key,
+            f"/api/v1/customers/{customer_id}/writeoffs",
+            body,
+            lambda: post_writeoff(db, shop_id, customer_id, now_us, body),
+        )
+    return write_response(receipt, replay)
 
 
 @router.post("/entries", response_model=EntryReceipt, status_code=201, responses=REPLAY_HEADER)

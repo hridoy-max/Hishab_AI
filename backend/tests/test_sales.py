@@ -10,7 +10,8 @@ from inventory import stock_position
 from ledger import DHAKA, business_date_at
 from sqlalchemy import event, func, select, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
+from stock_alerts import alert_targets, refresh_product_alerts
 from table import LedgerEntry, LedgerWriteReceipt, SaleInvoice, SaleLine, SaleTender, Shop
 
 from tests.test_auth import NOW, issued
@@ -37,6 +38,31 @@ def activate(app, token, key=None, *, day=CUTOVER, confirmed=True):
             "confirmed": confirmed,
         },
     )
+
+
+@pytest.mark.integration
+def test_itemized_day_without_invoices_is_zero_only_after_complete_coverage(
+    ledger_app, migrated_engine, owners
+):
+    app, (token, _), clock = ledger_app
+    assert activate(app, token).status_code == 200
+    clock[0] = CUTOVER_US + 86_400_000_000
+    token = issued(migrated_engine, owners[0], now=clock[0]).token
+    day = CUTOVER.isoformat()
+    report = call(app, token, "/reports/daily", params={"date": day}).json()
+    assert report["mode"] == "itemized" and report["recorded_sales_paisa"] is None
+    assert report["cost_of_goods_paisa"] is None
+    confirmed = call(
+        app,
+        token,
+        f"/shop/day-coverage/{day}",
+        "PUT",
+        json={"open_status": "open", "recording_status": "complete", "expected_version": 0},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    report = call(app, token, "/reports/daily", params={"date": day}).json()
+    assert report["recorded_sales_paisa"] == 0
+    assert report["cost_of_goods_paisa"] == 0 and report["cost_of_goods_complete"] is True
 
 
 def item(product_id, *, version=1, unit="piece", quantity="1"):
@@ -87,6 +113,215 @@ def supply(app, token, product_id, *, quantities_and_costs, unit="piece"):
 def move_to_cutover(clock, engine, owner):
     clock[0] = CUTOVER_US
     return issued(engine, owner, now=CUTOVER_US).token
+
+
+@pytest.mark.integration
+def test_demand_distinguishes_stockout_closed_and_zero_and_backtests_without_lookahead(
+    ledger_app, migrated_engine, owners
+):
+    app, (token, _), clock = ledger_app
+    product = create_product(app, token, selling_price_paisa=100).json()["id"]
+    unknown_product = create_product(
+        app, token, sku="DEMAND-OTHER", barcode="000141", selling_price_paisa=100
+    ).json()["id"]
+    supply(app, token, product, quantities_and_costs=[(3, 120)])
+    assert activate(app, token).status_code == 200
+    token = move_to_cutover(clock, migrated_engine, owners[0])
+    assert checkout(app, token, [item(product)], payments=[("cash", 100)]).status_code == 201
+    day_us = 86_400_000_000
+    stockout_day = CUTOVER + timedelta(days=15)
+    clock[0] += day_us * 15
+    token = issued(migrated_engine, owners[0], now=clock[0]).token
+    assert (
+        checkout(
+            app,
+            token,
+            [item(product, quantity="2")],
+            payments=[("cash", 200)],
+            day=stockout_day,
+        ).status_code
+        == 201
+    )
+    clock[0] += day_us * 4
+    token = issued(migrated_engine, owners[0], now=clock[0]).token
+    foreign = issued(migrated_engine, owners[1], now=clock[0]).token
+    for offset in range(18):
+        day = CUTOVER + timedelta(days=offset)
+        opening, recording = {16: ("closed", "not_applicable"), 17: ("open", "incomplete")}.get(
+            offset, ("open", "complete")
+        )
+        coverage = call(
+            app,
+            token,
+            f"/shop/day-coverage/{day.isoformat()}",
+            "PUT",
+            json={"open_status": opening, "recording_status": recording, "expected_version": 0},
+        )
+        assert coverage.status_code == 200, coverage.text
+
+    path = "/reports/demand"
+    params = {
+        "product_id": product,
+        "date_from": CUTOVER.isoformat(),
+        "date_to": (CUTOVER + timedelta(days=18)).isoformat(),
+    }
+    assert call(app, None, path, params=params).status_code == 401
+    assert call(app, foreign, path, params=params).status_code == 404
+    report = call(app, token, path, params=params)
+    assert report.status_code == 200, report.text
+    days = report.json()["days"]
+    assert days[0]["eligible_demand_quantity"] == "1"
+    assert days[1]["eligible_demand_quantity"] == "0"
+    assert [day["status"] for day in days[15:]] == ["stockout", "closed", "incomplete", "unknown"]
+    assert (
+        days[15]["observed_sold_quantity"] == "2" and days[15]["eligible_demand_quantity"] is None
+    )
+    assert days[15]["closing_stock"] == "0"
+    assert days[17]["stock_exposure"] == "stockout"
+    assert report.json()["rolling_eligible_days"] == 15
+    assert report.json()["rolling_mean_daily_quantity"] == "0.067"
+    assert report.json()["baseline_evaluated_days"] == 1
+    assert report.json()["baseline_mae_quantity"] == "0.071"
+    subset = call(app, token, path, params={**params, "date_from": stockout_day.isoformat()}).json()
+    assert subset["rolling_mean_daily_quantity"] == "0.067"
+    assert subset["baseline_evaluated_days"] == 0
+    unknown = call(app, token, path, params={**params, "product_id": unknown_product}).json()
+    assert unknown["days"][0]["status"] == "unknown_stock"
+    assert unknown["rolling_mean_daily_quantity"] is None
+
+    today = business_date_at(clock[0])
+    reorder_path = "/reports/reorder"
+    reorder_params = {"product_id": product}
+    missing = call(app, token, reorder_path, params=reorder_params).json()
+    assert missing["items"][0]["status"] == "settings_required"
+
+    def configure(product_id):
+        return call(
+            app,
+            token,
+            f"/products/{product_id}/reorder-settings",
+            "PATCH",
+            json={
+                "expected_version": 0,
+                "expected_unit_version": 1,
+                "lead_time_days": 1,
+                "review_interval_days": 1,
+                "target_cover_days": 2,
+                "safety_stock": "1",
+                "minimum_order_quantity": "3",
+                "pack_quantity": "2",
+            },
+        )
+
+    assert configure(product).status_code == 200
+    assert configure(unknown_product).status_code == 200
+    inbound_supplier = supplier(app, token)
+
+    def make_order(delivery):
+        response = call(
+            app,
+            token,
+            "/purchases",
+            "POST",
+            json={
+                "supplier_id": inbound_supplier,
+                "expected_receipt_date": delivery.isoformat() if delivery else None,
+                "items": [
+                    {"product_id": product, "unit_version": 1, "unit": "piece", "quantity": "2"}
+                ],
+            },
+        )
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    late = today + timedelta(days=3)
+    make_order(late)
+    make_order(None)
+    make_order(today - timedelta(days=1))
+    make_order(today + timedelta(days=5))
+    assert call(app, foreign, reorder_path, params=reorder_params).status_code == 404
+    assert (
+        call(
+            app, token, reorder_path, params={**reorder_params, "as_of": CUTOVER.isoformat()}
+        ).status_code
+        == 422
+    )
+    response = call(app, token, reorder_path, params=reorder_params)
+    assert response.status_code == 200, response.text
+    [suggestion] = response.json()["items"]
+    assert suggestion["status"] == "ready"
+    assert suggestion["inbound"] == [{"date": late.isoformat(), "quantity": "2"}]
+    assert suggestion["undated_inbound_quantity"] == "2"
+    assert suggestion["overdue_inbound_quantity"] == "2"
+    assert suggestion["beyond_horizon_quantity"] == "2"
+    assert suggestion["first_projected_shortage_date"] == today.isoformat()
+    assert suggestion["shortage_before_new_receipt_quantity"] == "0.067"
+    assert suggestion["projected_horizon_stock_quantity"] == "1.733"
+    assert (
+        suggestion["shortfall_quantity"] == "1.2"
+        and suggestion["recommended_order_quantity"] == "4"
+    )
+    assert suggestion["demand_eligible_days"] == 15
+    factory = sessionmaker(bind=migrated_engine)
+    target = next(target for target in alert_targets(factory) if target.id == UUID(product))
+    refresh_product_alerts(factory, *target, clock=lambda: clock[0])
+    active = call(app, token, "/notifications").json()["items"]
+    assert {item["kind"] for item in active} == {"stockout", "projected_shortage"}
+    clock[0] += 301_000_000
+    assert {item["kind"] for item in call(app, token, "/notifications").json()["items"]} == {
+        "stockout"
+    }
+    current = call(app, token, "/notifications", params={"status": "all"}).json()["items"]
+    assert any(
+        item["condition_status"] == "uncertain"
+        for item in current
+        if item["kind"] == "projected_shortage"
+    )
+    dates = (CUTOVER, CUTOVER + timedelta(days=1))
+    for state, version in (("incomplete", 1), ("complete", 2)):
+        for day in dates:
+            result = call(
+                app,
+                token,
+                f"/shop/day-coverage/{day}",
+                "PUT",
+                json={
+                    "open_status": "open",
+                    "recording_status": state,
+                    "expected_version": version,
+                },
+            )
+            assert result.status_code == 200, result.text
+        refresh_product_alerts(factory, *target, clock=lambda: clock[0])
+        notifications = call(app, token, "/notifications", params={"status": "all"}).json()["items"]
+        projected = next(row for row in notifications if row["kind"] == "projected_shortage")
+        assert projected["id"] == next(
+            row["id"] for row in active if row["kind"] == "projected_shortage"
+        )
+        assert projected["condition_status"] == ("uncertain" if state == "incomplete" else "active")
+
+    partial = make_order(today)
+    receipt = receive(
+        app,
+        token,
+        partial,
+        [received(partial, quantity="1", cost=40)],
+        invoice="SYNTHETIC-PARTIAL",
+        date=today.isoformat(),
+    )
+    assert receipt.status_code == 201, receipt.text
+    [suggestion] = call(app, token, reorder_path, params=reorder_params).json()["items"]
+    assert suggestion["sellable_quantity"] == "1"
+    assert suggestion["inbound"][0] == {"date": today.isoformat(), "quantity": "1"}
+    assert suggestion["recommended_order_quantity"] == "0"
+    refresh_product_alerts(factory, *target, clock=lambda: clock[0])
+    resolved = call(app, token, "/notifications", params={"status": "resolved"}).json()["items"]
+    assert {item["id"] for item in active} == {item["id"] for item in resolved}
+    insufficient = call(app, token, reorder_path, params={"product_id": unknown_product}).json()[
+        "items"
+    ][0]
+    assert insufficient["status"] == "insufficient_demand_coverage"
+    assert insufficient["recommended_order_quantity"] is None
 
 
 @pytest.mark.contract
@@ -220,6 +455,7 @@ def test_sales_discount_mixed_tender_cost_and_fifo_have_one_revenue(
     assert call(app, token, f"/sales/{data['id']}").json()["remaining_due_paisa"] == 50
     report = call(app, token, "/reports/daily").json()
     assert report["recorded_sales_paisa"] == report["cost_of_goods_paisa"] == 201
+    assert report["recorded_new_due_paisa"] == data["due_paisa"] == 100
     assert report["itemized_tender_paisa"] == 101 and report["itemized_sale_count"] == 1
     assert report["totals_by_kind_paisa"]["collection"] == 80
     assert report["totals_by_kind_paisa"]["credit_sale"] == 0

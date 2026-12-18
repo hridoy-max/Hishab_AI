@@ -14,6 +14,9 @@ PUBLIC_AUTH_PATHS = {
     "/api/v1/auth/refresh",
 }
 BOUNDED_JSON_PATHS = PUBLIC_AUTH_PATHS | {
+    "/api/v1/account/export",
+    "/api/v1/account/privacy-requests",
+    "/api/v1/assistant/query",
     "/api/v1/shops",
     "/api/v1/customers",
     "/api/v1/entries",
@@ -45,6 +48,7 @@ class AuthRequestLimits:
                 method == "POST"
                 and (
                     path in BOUNDED_JSON_PATHS
+                    or (path.startswith("/api/v1/customers/") and path.endswith("/writeoffs"))
                     or (path.startswith("/api/v1/entries/") and path.endswith("/revisions"))
                     or (path.startswith("/api/v1/correction-plans/") and path.endswith("/commit"))
                     or (path.startswith("/api/v1/purchases/") and path.endswith("/receive"))
@@ -53,13 +57,27 @@ class AuthRequestLimits:
                         and path.endswith(("/returns", "/adjustments"))
                     )
                     or (path.startswith("/api/v1/purchase-receipts/") and path.endswith("/returns"))
+                    or (path.startswith("/api/v1/migration/plans/") and path.endswith("/approve"))
                     or (
                         path.startswith("/api/v1/migration/sessions/")
-                        and path.endswith(("/analyze", "/cancel"))
+                        and path.endswith(
+                            ("/analyze", "/cancel", "/decisions", "/plans", "/commit")
+                        )
                     )
                 )
             )
-            or (method == "PATCH" and path.startswith(("/api/v1/customers/", "/api/v1/products/")))
+            or (
+                method == "PATCH"
+                and path.startswith(
+                    (
+                        "/api/v1/customers/",
+                        "/api/v1/products/",
+                        "/api/v1/migration/sessions/",
+                        "/api/v1/notifications/",
+                    )
+                )
+            )
+            or (method == "PUT" and path.startswith("/api/v1/shop/day-coverage/"))
         ):
             await self.app(scope, receive, send)
             return

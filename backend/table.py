@@ -52,6 +52,27 @@ class Shop(Base):
     name: Mapped[str] = mapped_column(String(100))
 
 
+class ShopDayCoverageRevision(Base):
+    __tablename__ = "shop_day_coverage_revisions"
+    __table_args__ = (
+        CheckConstraint("version >= 1", name="ck_shop_day_coverage_version"),
+        CheckConstraint(
+            "(open_status = 'open' AND recording_status IN ('complete', 'incomplete', 'unknown')) "
+            "OR (open_status = 'closed' AND recording_status = 'not_applicable') "
+            "OR (open_status = 'unknown' AND recording_status = 'unknown')",
+            name="ck_shop_day_coverage_states",
+        ),
+    )
+
+    shop_id: Mapped[UUID] = mapped_column(ForeignKey("shops.id"), primary_key=True)
+    business_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    version: Mapped[int] = mapped_column(primary_key=True)
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    open_status: Mapped[str] = mapped_column(String(7))
+    recording_status: Mapped[str] = mapped_column(String(14))
+    confirmed_at_us: Mapped[int] = mapped_column(BigInteger)
+
+
 class ShopBootstrapReceipt(Base):
     __tablename__ = "shop_bootstrap_receipts"
     __table_args__ = (
@@ -137,6 +158,23 @@ class LedgerEntry(Base):
     business_date: Mapped[date] = mapped_column(Date)
     occurred_at_us: Mapped[int] = mapped_column(BigInteger)
     posted_at_us: Mapped[int] = mapped_column(BigInteger)
+
+
+class CustomerWriteoff(Base):
+    __tablename__ = "customer_writeoffs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["shop_id", "customer_id", "entry_id"],
+            ["entries.shop_id", "entries.customer_id", "entries.id"],
+        ),
+        CheckConstraint("customer_version >= 1", name="ck_customer_writeoff_version"),
+    )
+
+    shop_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    entry_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    customer_id: Mapped[UUID] = mapped_column(Uuid)
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    customer_version: Mapped[int]
 
 
 class CustomerAllocation(Base):
@@ -323,6 +361,77 @@ class ProductUnit(Base):
     unit_key: Mapped[str] = mapped_column(Text, primary_key=True)
     name: Mapped[str] = mapped_column(String(32))
     base_quantity_milli: Mapped[int] = mapped_column(BigInteger)
+
+
+class ProductReorderRevision(Base):
+    __tablename__ = "product_reorder_revisions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["shop_id", "product_id", "unit_version"],
+            [
+                "product_unit_versions.shop_id",
+                "product_unit_versions.product_id",
+                "product_unit_versions.version",
+            ],
+        ),
+        CheckConstraint(
+            "version >= 1 AND lead_time_days BETWEEN 0 AND 366 AND target_cover_days BETWEEN 0 AND 366 "
+            "AND review_interval_days BETWEEN 0 AND 366",
+            name="ck_reorder_revision_days",
+        ),
+        CheckConstraint(
+            "typeof(safety_stock_milli) = 'integer' AND safety_stock_milli >= 0 "
+            "AND typeof(minimum_order_milli) = 'integer' AND minimum_order_milli >= 0 "
+            "AND typeof(pack_milli) = 'integer' AND pack_milli > 0",
+            name="ck_reorder_revision_quantities",
+        ),
+    )
+
+    shop_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    product_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    version: Mapped[int] = mapped_column(primary_key=True)
+    unit_version: Mapped[int]
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    lead_time_days: Mapped[int]
+    target_cover_days: Mapped[int]
+    review_interval_days: Mapped[int]
+    safety_stock_milli: Mapped[int] = mapped_column(BigInteger)
+    minimum_order_milli: Mapped[int] = mapped_column(BigInteger)
+    pack_milli: Mapped[int] = mapped_column(BigInteger)
+    updated_at_us: Mapped[int] = mapped_column(BigInteger)
+
+
+class StockAlertEpisode(Base):
+    __tablename__ = "stock_alert_episodes"
+    __table_args__ = (
+        ForeignKeyConstraint(["shop_id", "product_id"], ["products.shop_id", "products.id"]),
+        Index(
+            "uq_active_stock_alert_product_kind",
+            "shop_id",
+            "product_id",
+            "kind",
+            unique=True,
+            sqlite_where=text("resolved_at_us IS NULL"),
+        ),
+        CheckConstraint(
+            "kind IN ('stockout', 'projected_shortage') AND version >= 1 "
+            "AND last_checked_at_us >= opened_at_us",
+            name="ck_stock_alert_episode_state",
+        ),
+    )
+
+    shop_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    product_id: Mapped[UUID] = mapped_column(Uuid)
+    kind: Mapped[str] = mapped_column(String(18))
+    version: Mapped[int]
+    has_current_evidence: Mapped[bool] = mapped_column(Boolean(create_constraint=True))
+    opened_at_us: Mapped[int] = mapped_column(BigInteger)
+    last_checked_at_us: Mapped[int] = mapped_column(BigInteger)
+    resolved_at_us: Mapped[int | None] = mapped_column(BigInteger)
+    read_at_us: Mapped[int | None] = mapped_column(BigInteger)
+    dismissed_at_us: Mapped[int | None] = mapped_column(BigInteger)
+    snoozed_until_us: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class Supplier(Base):
@@ -1049,6 +1158,157 @@ class ExtractedEvidence(Base):
     session_id: Mapped[UUID] = mapped_column(Uuid)
     locator: Mapped[dict] = mapped_column(JSON)
     raw: Mapped[dict] = mapped_column(JSON)
+
+
+class EvidenceReviewRevision(Base):
+    __tablename__ = "evidence_review_revisions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["shop_id", "task_id", "ordinal"],
+            [
+                "extracted_evidence.shop_id",
+                "extracted_evidence.task_id",
+                "extracted_evidence.ordinal",
+            ],
+        ),
+        CheckConstraint(
+            "version >= 2 AND status IN ('unreviewed', 'eligible', 'archived')",
+            name="ck_evidence_review_revision",
+        ),
+    )
+
+    shop_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    task_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    ordinal: Mapped[int] = mapped_column(primary_key=True)
+    version: Mapped[int] = mapped_column(primary_key=True)
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(10))
+    candidate: Mapped[dict | None] = mapped_column(JSON)
+    reason: Mapped[str] = mapped_column(String(200))
+    created_at_us: Mapped[int] = mapped_column(BigInteger)
+
+
+class OpeningImportPlan(Base):
+    __tablename__ = "opening_import_plans"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["shop_id", "session_id"], ["migration_sessions.shop_id", "migration_sessions.id"]
+        ),
+        Index("ix_opening_import_plans_session", "shop_id", "session_id"),
+    )
+
+    shop_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    session_id: Mapped[UUID] = mapped_column(Uuid)
+    plan_hash: Mapped[str] = mapped_column(String(64))
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    created_at_us: Mapped[int] = mapped_column(BigInteger)
+
+
+class OpeningPlanApproval(Base):
+    __tablename__ = "opening_plan_approvals"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["shop_id", "plan_id"], ["opening_import_plans.shop_id", "opening_import_plans.id"]
+        ),
+    )
+
+    shop_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    plan_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    plan_hash: Mapped[str] = mapped_column(String(64))
+    approved_at_us: Mapped[int] = mapped_column(BigInteger)
+
+
+class OpeningImportBatch(Base):
+    __tablename__ = "opening_import_batches"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["shop_id", "plan_id"],
+            ["opening_plan_approvals.shop_id", "opening_plan_approvals.plan_id"],
+        ),
+        ForeignKeyConstraint(["shop_id", "customer_id"], ["customers.shop_id", "customers.id"]),
+        ForeignKeyConstraint(
+            ["shop_id", "customer_id", "entry_id"],
+            ["entries.shop_id", "entries.customer_id", "entries.id"],
+        ),
+        UniqueConstraint("shop_id", "entry_id"),
+        CheckConstraint(
+            "(status = 'posted' AND entry_id IS NOT NULL AND error_code IS NULL) OR "
+            "(status IN ('queued', 'failed', 'canceled') AND entry_id IS NULL)",
+            name="ck_opening_import_batch_state",
+        ),
+        Index("ix_opening_import_batch_queue", "status", "available_at_us"),
+    )
+
+    shop_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    plan_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    customer_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    status: Mapped[str] = mapped_column(String(8))
+    available_at_us: Mapped[int] = mapped_column(BigInteger)
+    entry_id: Mapped[UUID | None] = mapped_column(Uuid)
+    error_code: Mapped[str | None] = mapped_column(String(40))
+
+
+class AccountExport(Base):
+    __tablename__ = "account_exports"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'ready', 'failed', 'expired') "
+            "AND attempts BETWEEN 0 AND 3",
+            name="ck_account_export_status",
+        ),
+        Index("ix_account_export_queue", "status", "available_at_us", "lease_until_us"),
+    )
+
+    shop_id: Mapped[UUID] = mapped_column(ForeignKey("shops.id"), primary_key=True)
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    requested_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(7))
+    requested_at_us: Mapped[int] = mapped_column(BigInteger)
+    available_at_us: Mapped[int] = mapped_column(BigInteger)
+    attempts: Mapped[int] = mapped_column(default=0)
+    lease_token: Mapped[UUID | None] = mapped_column(Uuid)
+    lease_until_us: Mapped[int | None] = mapped_column(BigInteger)
+    artifact_token: Mapped[UUID | None] = mapped_column(Uuid)
+    completed_at_us: Mapped[int | None] = mapped_column(BigInteger)
+    expires_at_us: Mapped[int | None] = mapped_column(BigInteger)
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    error_code: Mapped[str | None] = mapped_column(String(40))
+
+
+class AccountExportDownload(Base):
+    __tablename__ = "account_export_downloads"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["shop_id", "export_id"], ["account_exports.shop_id", "account_exports.id"]
+        ),
+    )
+
+    shop_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    export_id: Mapped[UUID] = mapped_column(Uuid)
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    authorized_at_us: Mapped[int] = mapped_column(BigInteger)
+
+
+class PrivacyRequest(Base):
+    __tablename__ = "privacy_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "request_type IN ('access', 'correction', 'erasure') AND submitted_at_us >= 0 "
+            "AND (details IS NULL OR length(details) BETWEEN 1 AND 500)",
+            name="ck_privacy_request_intake",
+        ),
+    )
+
+    shop_id: Mapped[UUID] = mapped_column(ForeignKey("shops.id"), primary_key=True)
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    requested_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    request_type: Mapped[str] = mapped_column(String(10))
+    details: Mapped[str | None] = mapped_column(String(500))
+    submitted_at_us: Mapped[int] = mapped_column(BigInteger)
 
 
 class AuthSession(Base):

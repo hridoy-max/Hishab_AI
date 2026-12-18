@@ -17,6 +17,7 @@ def test_settings(tmp_path):
         _env_file=None,
         app_environment="test",
         evidence_storage_path=tmp_path / "evidence",
+        account_export_path=tmp_path / "exports",
         database_url=f"sqlite+pysqlite:///{(tmp_path / 'development-sentinel.sqlite3').as_posix()}",
         test_database_url=f"sqlite+pysqlite:///{(tmp_path / 'test.sqlite3').as_posix()}",
     )

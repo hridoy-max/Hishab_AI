@@ -416,14 +416,14 @@ def test_auth_openapi_keeps_protected_routes_and_defers_remaining_features(auth_
         ("/api/v1/me", "get"),
         ("/api/v1/auth/logout", "post"),
         ("/api/v1/auth/logout-all", "post"),
+        ("/api/v1/assistant/query", "post"),
+        ("/api/v1/account/privacy-requests", "post"),
     ]:
         assert paths[path][method]["security"] == [{"HTTPBearer": []}]
         for status in ("401", "422", "500", "503"):
             assert paths[path][method]["responses"][status]["content"]["application/json"][
                 "schema"
             ]["$ref"].endswith("/ErrorEnvelope")
-    for path in ("/api/v1/notifications",):
-        assert send(auth_app, path, method="POST").status_code == 404
 
 
 def test_migration_roundtrip_on_disposable_storage(db_engine):

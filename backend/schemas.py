@@ -10,6 +10,7 @@ from uuid import UUID
 from email_validator import EmailNotValidError, validate_email
 from pydantic import (
     AfterValidator,
+    AwareDatetime,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -324,7 +325,7 @@ class RevisionView(BaseModel):
 class EntryDetail(BaseModel):
     entry: EntryView
     revisions: list[RevisionView] = Field(default_factory=list)
-    source: Literal["manual", "sale"] = "manual"
+    source: Literal["manual", "sale", "writeoff"] = "manual"
     source_id: UUID | None = None
     allocations: list[AllocationView]
     original_allocations: list[AllocationView]
@@ -332,6 +333,25 @@ class EntryDetail(BaseModel):
 
 ExpectedVersion = Annotated[int, Field(strict=True, ge=1, le=MAX_BALANCE_PAISA)]
 ExpectedVersions = Annotated[dict[UUID, ExpectedVersion], Field(min_length=1, max_length=50)]
+
+
+class CustomerWriteoffRequest(LedgerInput):
+    amount_paisa: PositiveAmount
+    reason: Reason
+    expected_version: ExpectedVersion
+    expected_business_date: BusinessDate
+    confirmed: StrictBool
+
+    @field_validator("confirmed")
+    @classmethod
+    def require_confirmation(cls, value):
+        if not value:
+            raise ValueError("Confirm the debt write-off")
+        return value
+
+
+class CustomerWriteoffReceipt(EntryReceipt):
+    group_id: UUID
 
 
 class RevisionAction(LedgerInput):
@@ -408,6 +428,35 @@ class CustomerLedger(Page[EntryView]):
     balance_paisa: int
 
 
+OpenStatus = Literal["open", "closed", "unknown"]
+RecordingStatus = Literal["complete", "incomplete", "unknown", "not_applicable"]
+
+
+class ShopDayCoverageRequest(LedgerInput):
+    open_status: OpenStatus
+    recording_status: RecordingStatus
+    expected_version: Annotated[int, Field(strict=True, ge=0, le=MAX_BALANCE_PAISA)]
+
+    @model_validator(mode="after")
+    def valid_status_pair(self):
+        allowed = {
+            "open": {"complete", "incomplete", "unknown"},
+            "closed": {"not_applicable"},
+            "unknown": {"unknown"},
+        }
+        if self.recording_status not in allowed[self.open_status]:
+            raise ValueError("Recording status must match the shop's open status")
+        return self
+
+
+class ShopDayCoverageView(BaseModel):
+    date: date
+    open_status: OpenStatus = "unknown"
+    recording_status: RecordingStatus = "unknown"
+    version: int = 0
+    confirmed_at: datetime | None = None
+
+
 class DailyReport(BaseModel):
     date: date
     mode: Literal["legacy", "itemized"] = "legacy"
@@ -415,6 +464,9 @@ class DailyReport(BaseModel):
     totals_by_kind_paisa: dict[EntryKind, int]
     recorded_cash_sales_paisa: int | None
     recorded_sales_paisa: int | None
+    recorded_new_due_paisa: int
+    recorded_writeoffs_paisa: int
+    coverage: ShopDayCoverageView
     itemized_sale_count: int = 0
     itemized_tender_paisa: int = 0
     cost_of_goods_paisa: int | None = None
@@ -425,6 +477,143 @@ class DailyReport(BaseModel):
     known_damaged_return_loss_paisa: int = 0
     later_revision_count: int
     as_of: datetime
+
+
+class ProductRecordingCoverage(BaseModel):
+    complete_open_days: int = 0
+    closed_days: int = 0
+    incomplete_open_days: int = 0
+    unknown_days: int = 0
+    pre_itemized_days: int = 0
+
+
+class ProductPerformanceReport(BaseModel):
+    product_id: UUID
+    base_unit: str
+    date_from: date
+    date_to: date
+    recording_coverage: ProductRecordingCoverage
+    sold_base_quantity: str
+    returned_base_quantity: str
+    unknown_sale_cost_quantity: str
+    unknown_return_cost_quantity: str
+    net_revenue_paisa: int | None
+    discount_paisa: int
+    returns_paisa: int
+    price_adjustments_paisa: int
+    cost_of_goods_paisa: int | None
+    cost_of_goods_complete: bool | None
+    known_cost_of_goods_paisa: int
+    known_damaged_return_loss_paisa: int
+    damaged_return_loss_paisa: int | None
+    gross_profit_paisa: int | None
+    gross_margin_basis_points: int | None
+    as_of: datetime
+
+
+class DemandDay(BaseModel):
+    date: date
+    status: Literal[
+        "eligible", "stockout", "unknown_stock", "closed", "incomplete", "unknown", "pre_itemized"
+    ]
+    stock_exposure: Literal["in_stock", "stockout", "unknown"]
+    opening_stock: str | None
+    closing_stock: str | None
+    observed_sold_quantity: str | None
+    eligible_demand_quantity: str | None
+
+
+class DemandReport(BaseModel):
+    product_id: UUID
+    base_unit: str
+    date_from: date
+    date_to: date
+    days: list[DemandDay]
+    rolling_window_start: date
+    rolling_eligible_days: int
+    minimum_eligible_days: int
+    rolling_mean_daily_quantity: str | None
+    baseline_evaluated_days: int
+    baseline_mae_quantity: str | None
+    as_of: datetime
+
+
+class ReorderArrival(BaseModel):
+    date: date
+    quantity: str
+
+
+class ReorderRecommendation(BaseModel):
+    product_id: UUID
+    base_unit: str
+    status: Literal[
+        "ready",
+        "settings_required",
+        "settings_need_reconfirmation",
+        "insufficient_demand_coverage",
+        "archived_product",
+        "quantity_limit",
+    ]
+    settings_version: int | None = None
+    sellable_quantity: str
+    demand_eligible_days: int | None = None
+    daily_demand_quantity: str | None = None
+    safety_stock_quantity: str | None = None
+    minimum_order_quantity: str | None = None
+    pack_quantity: str | None = None
+    horizon_days: int | None = None
+    horizon_end_date: date | None = None
+    earliest_new_receipt_date: date | None = None
+    inbound: list[ReorderArrival] = Field(default_factory=list)
+    undated_inbound_quantity: str = "0"
+    overdue_inbound_quantity: str = "0"
+    beyond_horizon_quantity: str = "0"
+    first_projected_shortage_date: date | None = None
+    shortage_before_new_receipt_quantity: str | None = None
+    projected_horizon_stock_quantity: str | None = None
+    shortfall_quantity: str | None = None
+    recommended_order_quantity: str | None = None
+
+
+class ReorderReport(Page[ReorderRecommendation]):
+    business_date: date
+
+
+NotificationKind = Literal["stockout", "projected_shortage"]
+NotificationFilter = Literal["active", "unread", "dismissed", "snoozed", "resolved", "all"]
+
+
+class NotificationAction(LedgerInput):
+    action: Literal["read", "dismiss", "snooze"]
+    until: AwareDatetime | None = None
+    expected_version: ExpectedVersion
+
+    @field_validator("until", mode="before")
+    @classmethod
+    def parse_until(cls, value):
+        if value is not None and (not isinstance(value, str) or "T" not in value):
+            raise ValueError("Use an ISO 8601 datetime with offset")
+        return value
+
+    @model_validator(mode="after")
+    def check_until(self):
+        if (self.action == "snooze") != (self.until is not None):
+            raise ValueError("Only snooze requires until")
+        return self
+
+
+class StockNotificationView(BaseModel):
+    id: UUID
+    product_id: UUID
+    kind: NotificationKind
+    condition_status: Literal["active", "uncertain", "resolved"]
+    version: int
+    opened_at: datetime
+    last_checked_at: datetime
+    resolved_at: datetime | None
+    read_at: datetime | None
+    dismissed_at: datetime | None
+    snoozed_until: datetime | None
 
 
 class OutstandingReport(Page[CustomerSummary]):
@@ -530,6 +719,40 @@ class ProductView(BaseModel):
     archived: bool
     version: int
     unit_version: int
+
+
+ReorderDays = Annotated[int, Field(strict=True, ge=0, le=366)]
+ReorderNonnegativeQuantity = ExactPositiveQuantity | Literal["0", "0.0", "0.00", "0.000"]
+
+
+class ReorderSettingsRequest(LedgerInput):
+    expected_version: Annotated[int, Field(strict=True, ge=0, le=MAX_BALANCE_PAISA)]
+    expected_unit_version: ExpectedVersion
+    lead_time_days: ReorderDays
+    target_cover_days: ReorderDays
+    review_interval_days: ReorderDays
+    safety_stock: ReorderNonnegativeQuantity
+    minimum_order_quantity: ReorderNonnegativeQuantity
+    pack_quantity: ExactPositiveQuantity
+
+
+class ReorderSettingsView(BaseModel):
+    product_id: UUID
+    version: int
+    unit_version: int
+    base_unit: str
+    needs_reconfirmation: bool
+    lead_time_days: int
+    target_cover_days: int
+    review_interval_days: int
+    safety_stock: str
+    minimum_order_quantity: str
+    pack_quantity: str
+    updated_at: datetime
+
+
+class ProductDetail(ProductView):
+    reorder_settings: ReorderSettingsView | None = None
 
 
 class SupplierCreate(LedgerInput):
@@ -1007,11 +1230,309 @@ class ExtractionJobView(BaseModel):
     files: list[ExtractionTaskView]
 
 
-class ExtractedEvidenceView(BaseModel):
+RecordId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}:[1-9][0-9]{0,5}$")]
+
+
+class LedgerImportCandidate(LedgerInput):
+    customer_id: UUID
+    mapping_version: ExpectedVersion
+    business_date: BusinessDate
+    kind: Literal["opening", "credit_sale", "collection", "debit_adjustment", "credit_adjustment"]
+    amount_paisa: PositiveAmount
+
+
+class RecordCorrection(LedgerInput):
+    expected_version: ExpectedVersion
+    corrected_fields: LedgerImportCandidate
+    reason: Reason
+
+
+class RecordVersion(LedgerInput):
+    record_id: RecordId
+    expected_version: ExpectedVersion
+
+
+class RecordDecision(LedgerInput):
+    records: Annotated[list[RecordVersion], Field(min_length=1, max_length=50)]
+    decision: Literal["eligible", "archive"]
+    reason: Reason
+
+    @field_validator("records")
+    @classmethod
+    def unique_records(cls, records):
+        if len({record.record_id for record in records}) != len(records):
+            raise ValueError("Select each record once")
+        return records
+
+
+class RecordReviewView(BaseModel):
+    record_id: RecordId
+    version: int = 1
+    status: Literal["unreviewed", "eligible", "archived"] = "unreviewed"
+    candidate: LedgerImportCandidate | None = None
+
+
+class ExtractedEvidenceView(RecordReviewView):
     job_id: UUID
     file_id: UUID
     ordinal: int
     parser_version: str
-    status: Literal["unreviewed"] = "unreviewed"
     locator: dict
     raw: dict
+
+
+class OpeningEvidenceGroup(LedgerInput):
+    records: Annotated[list[RecordVersion], Field(min_length=1, max_length=50)]
+
+
+class OpeningImportPreview(LedgerInput):
+    expected_session_version: ExpectedVersion
+    cutover_mode: Literal["opening_only"]
+    cutover_business_date: BusinessDate
+    source_coverage_confirmed: StrictBool
+    decisions: Annotated[list[OpeningEvidenceGroup], Field(min_length=1, max_length=50)]
+
+    @model_validator(mode="after")
+    def canonical_groups(self):
+        if not self.source_coverage_confirmed:
+            raise ValueError("Confirm source coverage")
+        ids = [record.record_id for group in self.decisions for record in group.records]
+        if len(ids) > 50 or len(set(ids)) != len(ids):
+            raise ValueError("Select at most 50 distinct records")
+        for group in self.decisions:
+            group.records.sort(key=lambda record: record.record_id)
+        self.decisions.sort(key=lambda group: group.records[0].record_id)
+        return self
+
+
+class OpeningImportEffect(BaseModel):
+    customer_id: UUID
+    customer_version: int
+    business_date: date
+    kind: Literal["opening"] = "opening"
+    amount_paisa: PositiveAmount
+    record_ids: list[RecordId]
+
+
+class OpeningImportException(BaseModel):
+    code: Literal[
+        "REPLAY_REQUIRED",
+        "OPENING_DATE_MISMATCH",
+        "EVIDENCE_DISAGREES",
+        "INCOMPLETE_EXTRACTION",
+        "DUPLICATE_CUSTOMER_OPENING",
+        "CUSTOMER_HAS_LEDGER_HISTORY",
+    ]
+    record_ids: list[RecordId]
+
+
+class OpeningImportPlanView(BaseModel):
+    plan_id: UUID
+    hash: str
+    cutover_business_date: date
+    status: Literal["ready", "blocked"]
+    total_opening_paisa: int
+    effects: list[OpeningImportEffect]
+    exceptions: list[OpeningImportException]
+
+
+class OpeningPlanApprovalRequest(LedgerInput):
+    expected_hash: Annotated[str, StringConstraints(strict=True, pattern=r"^[0-9a-f]{64}$")]
+    confirmed: StrictBool
+
+    @field_validator("confirmed")
+    @classmethod
+    def require_confirmation(cls, value):
+        if not value:
+            raise ValueError("Confirm the import plan")
+        return value
+
+
+class OpeningPlanApprovalView(BaseModel):
+    plan_id: UUID
+    hash: str
+    approved_at: datetime
+    status: Literal["approved"] = "approved"
+
+
+class OpeningImportCommit(LedgerInput):
+    plan_id: UUID
+    approved_hash: Annotated[str, StringConstraints(strict=True, pattern=r"^[0-9a-f]{64}$")]
+
+
+class OpeningBatchView(BaseModel):
+    customer_id: UUID
+    status: Literal["queued", "posted", "failed", "canceled"]
+    entry_id: UUID | None
+    error_code: str | None
+
+
+class OpeningImportExecutionView(BaseModel):
+    plan_id: UUID
+    batches: list[OpeningBatchView]
+
+
+class ImportEvidenceRef(BaseModel):
+    record_id: RecordId
+    version: int
+    file_id: UUID
+
+
+class OpeningReconciliationRow(BaseModel):
+    customer_id: UUID
+    status: Literal["planned", "approved", "queued", "posted", "failed", "canceled"]
+    planned_amount_paisa: int
+    entry_id: UUID | None = None
+    posted_amount_paisa: int | None = None
+    effective_amount_paisa: int | None = None
+    error_code: str | None = None
+    evidence: list[ImportEvidenceRef]
+
+
+class OpeningPlanReconciliation(BaseModel):
+    plan_id: UUID
+    hash: str
+    cutover_business_date: date
+    preview_status: Literal["ready", "blocked"]
+    approved_at: datetime | None
+    planned_total_paisa: int
+    approved_total_paisa: int | None
+    posted_total_paisa: int
+    effective_total_paisa: int
+    approved_minus_posted_paisa: int | None
+    openings: list[OpeningReconciliationRow]
+    exceptions: list[OpeningImportException]
+
+
+class ImportReconciliationReport(Page[OpeningPlanReconciliation]):
+    session_id: UUID
+    canceled: bool
+    unreviewed_record_count: int
+    eligible_record_count: int
+    archived_record_count: int
+    posted_batch_count: int
+    posted_total_paisa: int
+    effective_total_paisa: int
+
+
+AssistantIntent = Literal[
+    "daily_sales",
+    "new_due",
+    "collections",
+    "expenses",
+    "outstanding",
+    "customer_balance",
+    "supplier_balance",
+    "stock",
+    "product_performance",
+    "demand",
+    "reorder",
+    "migration_status",
+]
+
+
+class AssistantQuery(LedgerInput):
+    question: Annotated[
+        str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=300)
+    ]
+    customer_id: UUID | None = None
+    supplier_id: UUID | None = None
+    product_id: UUID | None = None
+    session_id: UUID | None = None
+    period: EvidencePeriod | None = None
+
+    @model_validator(mode="after")
+    def only_one_selection(self):
+        if (
+            sum(
+                value is not None
+                for value in (self.customer_id, self.supplier_id, self.product_id, self.session_id)
+            )
+            > 1
+        ):
+            raise ValueError("Select only one entity")
+        return self
+
+
+class AssistantMetric(BaseModel):
+    key: str
+    unit: Literal["paisa", "base_unit", "count", "status"]
+    value: int | str | None
+
+
+class AssistantSource(BaseModel):
+    path: str
+    params: dict[str, str] = Field(default_factory=dict)
+
+
+class AssistantAnswer(BaseModel):
+    kind: Literal["answer"] = "answer"
+    intent: AssistantIntent
+    metrics: list[AssistantMetric]
+    source: AssistantSource
+    as_of: datetime
+    version: int | None = None
+    base_unit: str | None = None
+
+
+class AssistantChoice(BaseModel):
+    id: UUID
+    name: str
+    label: str | None = None
+
+
+class AssistantClarify(BaseModel):
+    kind: Literal["clarify"] = "clarify"
+    reason: Literal[
+        "unsupported_intent",
+        "ambiguous_intent",
+        "period_required",
+        "entity_required",
+        "entity_mismatch",
+    ]
+    message_bn: str
+    entity: Literal["customer", "supplier", "product", "session"] | None = None
+    choices: list[AssistantChoice] = Field(default_factory=list)
+
+
+class AccountExportRequest(LedgerInput):
+    scope: Literal["own_shop"]
+    confirmed: StrictBool
+
+    @field_validator("confirmed")
+    @classmethod
+    def require_confirmation(cls, value):
+        if not value:
+            raise ValueError("Confirm the private export")
+        return value
+
+
+class AccountExportView(BaseModel):
+    id: UUID
+    status: Literal["queued", "running", "ready", "failed", "expired"]
+    requested_at: datetime
+    completed_at: datetime | None
+    expires_at: datetime | None
+    error_code: str | None
+    size_bytes: int | None = None
+    sha256: str | None = None
+
+
+PrivacyRequestType = Literal["access", "correction", "erasure"]
+PrivacyRequestDetails = Annotated[
+    str,
+    StringConstraints(strict=True, min_length=1, max_length=500),
+    BeforeValidator(validate_display_name),
+]
+
+
+class PrivacyRequestInput(LedgerInput):
+    request_type: PrivacyRequestType
+    details: PrivacyRequestDetails | None = None
+
+
+class PrivacyRequestReceipt(BaseModel):
+    case_id: UUID
+    request_type: PrivacyRequestType
+    status: Literal["pending_review"] = "pending_review"
+    submitted_at: datetime

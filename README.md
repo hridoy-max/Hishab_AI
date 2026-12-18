@@ -9,7 +9,7 @@ The backend supports **signup, Mailpit email verification and resend, login, pas
 - Mailpit inbox: http://127.0.0.1:8025
 - Mailpit SMTP: 127.0.0.1:1025 (local capture only; no forwarding configured)
 
-The previous local run used port 8001. The developer database was backed up before upgrading to `0002_signup`. Upgrade to `0013_durable_extraction` before running the updated application against that database. The test suite upgrades isolated SQLite files.
+The previous local run used port 8001. The developer database was backed up before upgrading to `0002_signup`. Upgrade to `0023_customer_writeoffs` before running the updated application against that database. The test suite upgrades isolated SQLite files.
 
 ## Try the complete flow
 
@@ -120,7 +120,7 @@ From `backend/`:
 .\.venv\Scripts\python.exe -m ruff format --check .
 ```
 
-`--mailpit` runs the localhost SMTP/API integration test and requires Mailpit on ports 1025/8025. Without it, pytest skips that integration case. Use a disposable directory for `--basetemp`. The latest full run with Mailpit passed **179 tests with zero skips**.
+`--mailpit` runs the localhost SMTP/API integration test and requires Mailpit on ports 1025/8025. Without it, pytest skips that integration case. Use a disposable directory for `--basetemp`. The latest full run with Mailpit passed **194 tests with zero skips**, with successful HTTP responses across all 71 OpenAPI operations.
 
 Password hashes use Argon2id; opaque session and verification tokens are generated with 256 bits of randomness. Only digests are stored in application tables. Session expiry/revocation and ownership checks reuse the foundation. Email comparison uses normalized ASCII/IDNA addresses lowercased consistently, without stripping dots or plus tags. Rate limits persist in SQLite across processes and restarts: per 15 minutes, signup+resend allow 3 per email, 20 per peer, 100 global; login allows 10 per email, 50 per peer, 300 global; verification allows 10 per token, 50 per peer, 300 global. Successful and failed attempts consume limits. Production SMTP and PostgreSQL verification remain pending.
 
@@ -204,7 +204,7 @@ Apply migration `0011_inventory_adjustments`. Use `GET /api/v1/inventory/summary
 
 ## Private import and evidence
 
-Apply migration `0013_durable_extraction`. `EVIDENCE_STORAGE_PATH` defaults to the ignored `backend/.local/evidence` directory. A relative override resolves against `backend/`. Keep this directory private to the backend account and back it up together with SQLite.
+Apply migration `0017_opening_import_batches`. `EVIDENCE_STORAGE_PATH` defaults to the ignored `backend/.local/evidence` directory. A relative override resolves against `backend/`. Keep this directory private to the backend account and back it up together with SQLite.
 
 1. Send `POST /api/v1/migration/sessions` with an owner bearer token, a UUID `Idempotency-Key`, a purpose, `currency: "BDT"`, and `source_period` with `date_from` and `date_to`.
 2. Upload one original to `POST /api/v1/migration/sessions/{session_id}/files` as multipart field `file`, with an optional `label`. Supported formats are PDF, PNG, JPEG, UTF-8 CSV and macro-free XLSX. An identical file in the same session returns the existing file ID.
@@ -221,10 +221,86 @@ Set-Location backend
 ./.venv/Scripts/python.exe -m extraction_worker
 ```
 
-Use `--once` to claim and process at most one available task. Send `POST /api/v1/migration/sessions/{session_id}/analyze` with the selected `file_ids`. Poll session status for progress. Read raw evidence through `GET /api/v1/migration/sessions/{session_id}/records`, optionally filtered by `job_id` or `file_id`. The worker extracts CSV and XLSX rows and selectable PDF text. Images and PDF pages with no selectable text are flagged for OCR.
+Use `--once` to process at most one queued customer opening, file extraction or shop export. Send `POST /api/v1/migration/sessions/{session_id}/analyze` with the selected `file_ids`. Poll session status for extraction progress. Read raw evidence through `GET /api/v1/migration/sessions/{session_id}/records`, optionally filtered by `job_id` or `file_id`. The worker extracts CSV and XLSX rows and selectable PDF text. Images and PDF pages with no selectable text are flagged for OCR.
 
 To stop pending extraction, send `POST /api/v1/migration/sessions/{session_id}/cancel` with the current session `expected_version`, a `reason`, and a UUID `Idempotency-Key`. The session closes to additional uploads and extraction, and any previously saved records remain readable. All routes use the shop owner's bearer token.
 
+### Customer ledger evidence review
+
+Use the `record_id` and `version` from the records list to send `PATCH /api/v1/migration/sessions/{session_id}/records/{record_id}`. Provide `expected_version`, a `reason`, and `corrected_fields` containing the customer ID, current customer version as `mapping_version`, source business date, kind and integer amount in paisa.
+
+Send `POST /api/v1/migration/sessions/{session_id}/decisions` with `records` containing each `record_id` and `expected_version`, a `reason`, and `decision` set to `eligible` or `archive`. A correction clears the earlier decision and retains the raw evidence. Review does not post ledger entries.
+
+### Customer opening balance preview
+
+Send `POST /api/v1/migration/sessions/{session_id}/plans` with the owner's bearer token and a UUID `Idempotency-Key`. Supply the current `expected_session_version`, `cutover_mode` set to `opening_only`, a `cutover_business_date` after the source period, and `source_coverage_confirmed: true` after checking the source. Use `decisions` to group current eligible records. Each group has a `records` list, with `record_id` and `expected_version` for each reference.
+
+Group evidence only when it supports the same opening balance at the end of the source period. The response shows projected openings and blocking exceptions. The preview does not post to the ledger.
+
+### Approve a customer opening preview
+
+Send `POST /api/v1/migration/plans/{plan_id}/approve` with the owner's bearer token, the preview hash as `expected_hash`, and `confirmed: true`. The server checks current ledger activity, evidence and file integrity. Repeating approval for a still-current plan returns the original approval time. If the plan has changed, generate and review a new preview. Approval records the owner's decision. Posting remains a separate phase.
+
+### Post approved customer openings
+
+On the approved Dhaka cutover day, send `POST /api/v1/migration/sessions/{session_id}/commit` with the owner's bearer token, `plan_id` and `approved_hash`. Keep the local worker running. Submit the same request to see queued, posted, failed and canceled batches. Posted batches include their ledger entry ID. To stop queued batches, cancel the session. Existing ledger entries remain in place.
+
+If the approved day has passed, prepare and approve a new preview for the remaining unposted openings. The worker flags customers who already have ledger entries.
+
+### Reconcile customer opening imports
+
+Call `GET /api/v1/migration/sessions/{session_id}/report` with the owner's bearer token. Use `plan_id` for one plan or `cursor` and `limit` to page through plans. Session totals cover all posted openings in the session. Each plan shows what was approved, what actually posted, what remains unposted and any later corrections to the posted openings. The report also includes current evidence review counts and references the original records and files.
+
+## Shop day coverage
+
+Send `PUT /api/v1/shop/day-coverage/{date}` with the owner's bearer token for a completed Dhaka business day. Use `open_status: "open"` with `recording_status` set to `complete`, `incomplete`, or `unknown`. Use `closed` with `not_applicable`, or `unknown` with `unknown`. Send `expected_version: 0` for the first confirmation. For corrections, use the version shown in `GET /api/v1/reports/daily?date=YYYY-MM-DD`.
+
+A confirmed complete open day with no recorded sales is reported as zero. An unconfirmed day with no recorded sales remains unknown.
+
+## Product performance
+
+Call `GET /api/v1/reports/product-performance` with the owner's bearer token, a shop product's `product_id` and inclusive `date_from` and `date_to` in `YYYY-MM-DD` format. The range is at most 366 Dhaka business dates and can end today. The report shows itemized revenue after discounts, posted price changes and returns, alongside allocated costs and recording coverage. Gross profit requires complete recording and known costs. Gross margin also requires positive net revenue and is expressed in basis points. Damaged-return loss is shown separately.
+
+## Product demand
+
+Call `GET /api/v1/reports/demand` with the owner's bearer token, `product_id`, and inclusive `date_from` and `date_to`. The range is at most 366 Dhaka business dates and can end today. The report shows observed sales, stock exposure and whether each day is eligible for rolling demand. It publishes the last 28 days' observed mean only when 14 days are eligible. Historical baseline error uses earlier data only and is shown with the count of days evaluated.
+
+## Product reorder settings
+
+Send `PATCH /api/v1/products/{product_id}/reorder-settings` with the owner's bearer token. Provide `lead_time_days`, `target_cover_days` and `review_interval_days` as whole days from 0 through 366. Supply `safety_stock`, `minimum_order_quantity` and positive `pack_quantity` as decimal strings in the product's base unit.
+
+Read current values in `GET /api/v1/products/{product_id}`. Send its current `unit_version` as `expected_unit_version`, and its current reorder settings version as `expected_version`. Use `expected_version: 0` for the first settings. Reconfirm the quantities if product detail marks them as needing reconfirmation after a base-unit or precision change.
+
+## Product reorder recommendations
+
+Call `GET /api/v1/reports/reorder` with the owner's bearer token. Pass `product_id` for one product, or use the signed cursor to page through active products. The optional `as_of` accepts the current Dhaka business date. The report shows the planning rate, dated inbound quantities, early shortages and the suggested order. It withholds a quantity when settings need confirmation or demand evidence is insufficient. It does not place a purchase order.
+
+## In-app stock alerts
+
+Run the local worker in continuous mode to check stock conditions. Use `GET /api/v1/notifications` with the owner's bearer token. The default lists visible active episodes. Other `status` filters are `unread`, `snoozed`, `dismissed`, `resolved` and `all`. Scans capture conditions when observed, so a depletion and recovery that both occur between checks may not produce an episode.
+
+Use `PATCH /api/v1/notifications/{notification_id}` with the current `expected_version` and `action` set to `read`, `dismiss` or `snooze`. A snooze requires a future `until` in ISO 8601 format with a time-zone offset. These actions change presentation. The worker updates the actual stock condition.
+
+## Local text assistant
+
+Send `POST /api/v1/assistant/query` with the owner's bearer token and a Bengali or English `question`, for example `আজ বিক্রি কত` or `customer balance for Synthetic Sam`. If needed, supply one of `customer_id`, `supplier_id`, `product_id` or `session_id`. Use `period` with `date_from` and `date_to` for an explicit Dhaka date or date range. Daily reports use one day. Product performance and demand require a specific day or range.
+
+The response is an answer with metrics and a link to the source report, or a clarification with record options when applicable. This local version uses fixed phrases and does not contact an external service.
+
+## Private shop export
+
+Send `POST /api/v1/account/export` with the owner's bearer token, a UUID `Idempotency-Key` and `{"scope":"own_shop","confirmed":true}`. A repeat key identifies the same job. Run the local worker to generate the archive. Poll `GET /api/v1/account/export/{id}` and use `?download=true` after it reports `ready`. The ZIP includes business records as JSON Lines, original evidence and a SHA-256 manifest. Every request requires the owner's active session.
+
+`ACCOUNT_EXPORT_PATH` defaults to the private, ignored `backend/.local/exports` directory. A relative path resolves against `backend/`. Download access expires 24 hours after completion. The continuous worker cleans up expired ZIPs and abandoned build files. Keep it running for timely physical cleanup.
+
+## Account privacy requests
+
+Send `POST /api/v1/account/privacy-requests` with the owner's active bearer token and a UUID `Idempotency-Key`. Set `request_type` to `access`, `correction` or `erasure`. Optional `details` can contain up to 500 characters. Save the returned case ID. Submissions remain `pending_review` and do not change or erase records.
+
+## Customer debt write-offs
+
+Send `POST /api/v1/customers/{customer_id}/writeoffs` with the owner's active bearer token and a UUID `Idempotency-Key`. Provide `amount_paisa`, `reason`, the latest customer `expected_version`, the current Dhaka `expected_business_date` and `confirmed: true`. The write-off reduces unpaid debt oldest first. The ledger receipt and daily report keep the amount separate from cash collections.
+
 ## Next approval gate
 
-Extracted record review and reconciliation are the next backend approval gate. Full backend completion, frontend approval and production database migration retain their existing gates.
+Frontend development and production database migration require separate owner approval.

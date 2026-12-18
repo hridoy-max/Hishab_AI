@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import event, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from table import LedgerWriteReceipt, Product, ProductUnit
+from table import LedgerWriteReceipt, Product, ProductReorderRevision, ProductUnit
 
 from tests.test_ledger import call
 
@@ -35,6 +35,68 @@ def edit_product(app, token, product_id, expected_version, **changes):
         "PATCH",
         json={"expected_version": expected_version, "changed_fields": changes},
     )
+
+
+@pytest.mark.integration
+def test_reorder_settings_version_quantity_validation_and_unit_reconfirmation(
+    ledger_app, migrated_engine
+):
+    app, (token, other), _ = ledger_app
+    product = create_product(app, token).json()
+    detail = f"/products/{product['id']}"
+    path = f"{detail}/reorder-settings"
+    settings = {
+        "expected_version": 0,
+        "expected_unit_version": product["unit_version"],
+        "lead_time_days": 4,
+        "target_cover_days": 7,
+        "review_interval_days": 2,
+        "safety_stock": "0.000",
+        "minimum_order_quantity": "3",
+        "pack_quantity": "2",
+    }
+    assert call(app, token, detail).json()["reorder_settings"] is None
+    assert call(app, None, path, "PATCH", json=settings).status_code == 401
+    assert call(app, other, path, "PATCH", json=settings).status_code == 404
+    for invalid in (
+        {"pack_quantity": "0"},
+        {"pack_quantity": "1.5"},
+        {"minimum_order_quantity": 3},
+        {"lead_time_days": True},
+        {"target_cover_days": 367},
+    ):
+        assert call(app, token, path, "PATCH", json={**settings, **invalid}).status_code == 422
+    saved = call(app, token, path, "PATCH", json=settings)
+    assert saved.status_code == 200, saved.text
+    first = saved.json()
+    assert first["version"] == 1 and first["safety_stock"] == "0"
+    assert call(app, token, path, "PATCH", json=settings).status_code == 409
+    settings["expected_version"] = 1
+    assert call(app, token, path, "PATCH", json=settings).json() == first
+    assert call(app, token, detail).json()["reorder_settings"] == first
+    changed = edit_product(
+        app, token, product["id"], product["version"], base_unit="kg", precision=3, units=[]
+    )
+    assert changed.status_code == 200, changed.text
+    prior = call(app, token, detail).json()["reorder_settings"]
+    assert prior["needs_reconfirmation"] and prior["base_unit"] == "piece"
+    assert call(app, token, path, "PATCH", json=settings).status_code == 409
+    settings.update(expected_unit_version=changed.json()["unit_version"], safety_stock="0.125")
+    saved = call(app, token, path, "PATCH", json=settings)
+    assert saved.status_code == 200, saved.text
+    second = saved.json()
+    assert second["version"] == 2 and second["safety_stock"] == "0.125"
+    assert not second["needs_reconfirmation"] and second["base_unit"] == "kg"
+    archived = edit_product(app, token, product["id"], changed.json()["version"], archived=True)
+    assert archived.status_code == 200
+    assert (
+        call(app, token, path, "PATCH", json={**settings, "expected_version": 2}).status_code == 409
+    )
+    with Session(migrated_engine) as db:
+        revisions = db.scalars(
+            select(ProductReorderRevision).order_by(ProductReorderRevision.version)
+        ).all()
+        assert [row.safety_stock_milli for row in revisions] == [0, 125]
 
 
 @pytest.mark.contract

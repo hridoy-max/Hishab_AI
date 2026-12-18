@@ -65,8 +65,8 @@ def get_order(db: Session, shop_id: UUID, order_id: UUID) -> PurchaseOrder:
     return order
 
 
-def order_quantities(db: Session, order: PurchaseOrder) -> list[tuple[PurchaseOrderLine, int]]:
-    received = (
+def received_order_line_quantity():
+    return (
         select(func.coalesce(func.sum(InventoryMovement.quantity_milli), 0))
         .where(
             InventoryMovement.shop_id == PurchaseOrderLine.shop_id,
@@ -75,10 +75,13 @@ def order_quantities(db: Session, order: PurchaseOrder) -> list[tuple[PurchaseOr
         .correlate(PurchaseOrderLine)
         .scalar_subquery()
     )
+
+
+def order_quantities(db: Session, order: PurchaseOrder) -> list[tuple[PurchaseOrderLine, int]]:
     return [
         (line, quantity)
         for line, quantity in db.execute(
-            select(PurchaseOrderLine, received)
+            select(PurchaseOrderLine, received_order_line_quantity())
             .where(
                 PurchaseOrderLine.shop_id == order.shop_id, PurchaseOrderLine.order_id == order.id
             )

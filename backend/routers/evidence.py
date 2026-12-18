@@ -5,9 +5,13 @@ from uuid import UUID
 from auth.auth import current_identity
 from evidence import attach_original, create_session, get_session, read_original, session_view
 from evidence_formats import MAX_FILE_BYTES, evidence_limit, invalid_file, validate_evidence
+from evidence_review import correct_record, decide_records, latest_review_join, review_view
 from extraction_queue import cancel, enqueue
 from fastapi import APIRouter, Depends, Request, Response
+from import_plans import approve_opening_plan, create_opening_plan
+from import_reports import evidence_review_counts, reconcile_plans, session_posted_totals
 from ledger import LedgerError, datetime_at, not_found, receipted_post
+from opening_execution import cancel_openings, enqueue_openings
 from pydantic import ValidationError
 from python_multipart.exceptions import MultipartParseError
 from python_multipart.multipart import parse_options_header
@@ -19,9 +23,20 @@ from schemas import (
     EvidenceUploadMetadata,
     ExtractedEvidenceView,
     ExtractionJobView,
+    ImportReconciliationReport,
     MigrationSessionRequest,
     MigrationSessionView,
+    OpeningImportCommit,
+    OpeningImportExecutionView,
+    OpeningImportPlanView,
+    OpeningImportPreview,
+    OpeningPlanApprovalRequest,
+    OpeningPlanApprovalView,
     Page,
+    RecordCorrection,
+    RecordDecision,
+    RecordId,
+    RecordReviewView,
     validate_display_name,
 )
 from sqlalchemy import select, tuple_
@@ -30,7 +45,15 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.requests import ClientDisconnect
-from table import ExtractedEvidence, ExtractionJob, ExtractionTask, SourceFile
+from table import (
+    EvidenceReviewRevision,
+    ExtractedEvidence,
+    ExtractionJob,
+    ExtractionTask,
+    OpeningImportPlan,
+    OpeningPlanApproval,
+    SourceFile,
+)
 
 from routers.ledger import (
     REPLAY_HEADER,
@@ -51,6 +74,12 @@ router = APIRouter(
         code: {"model": ErrorEnvelope}
         for code in (400, 401, 403, 404, 409, 413, 415, 422, 500, 503)
     },
+)
+approval_router = APIRouter(
+    prefix="/api/v1/migration/plans",
+    tags=["private import"],
+    dependencies=[Depends(current_identity)],
+    responses=router.responses,
 )
 UPLOAD_OVERHEAD = 64 * 1024
 
@@ -92,6 +121,7 @@ def cancel_extraction(
         def cancel_session():
             session = get_session(db, shop_id, session_id)
             cancel(db, session, body.expected_version, body.reason, now_us)
+            cancel_openings(db, session)
             return session_view(db, session)
 
         receipt, replay = receipted_post(
@@ -124,7 +154,12 @@ def read_records(
                     raise not_found()
         scope = (shop_id, "extracted_records", session_id, job_id, file_id)
         query = (
-            select(ExtractedEvidence, ExtractionTask, ExtractionJob.parser_version)
+            select(
+                ExtractedEvidence,
+                ExtractionTask,
+                ExtractionJob.parser_version,
+                EvidenceReviewRevision,
+            )
             .select_from(ExtractedEvidence)
             .join(
                 ExtractionTask,
@@ -136,6 +171,7 @@ def read_records(
                 (ExtractionJob.shop_id == ExtractionTask.shop_id)
                 & (ExtractionJob.id == ExtractionTask.job_id),
             )
+            .outerjoin(EvidenceReviewRevision, latest_review_join())
             .where(ExtractedEvidence.shop_id == shop_id, ExtractedEvidence.session_id == session_id)
         )
         if job_id is not None:
@@ -161,11 +197,119 @@ def read_records(
                     parser_version=parser,
                     locator=record.locator,
                     raw=record.raw,
+                    **review_view(record, revision).model_dump(),
                 )
-                for record, task, parser in rows[:limit]
+                for record, task, parser, revision in rows[:limit]
             ],
             as_of=datetime_at(now_us),
             next_cursor=signed_cursor(f"{last.task_id}:{last.ordinal}", scope) if last else None,
+        )
+
+
+@router.patch("/{session_id}/records/{record_id}", response_model=RecordReviewView)
+def patch_record(
+    session_id: UUID, record_id: RecordId, body: RecordCorrection, ledger: LedgerRequestDep
+):
+    with ledger.scope(write=True) as (db, shop_id, now_us):
+        return correct_record(db, get_session(db, shop_id, session_id), record_id, body, now_us)
+
+
+@router.post("/{session_id}/decisions", response_model=list[RecordReviewView])
+def review_records(session_id: UUID, body: RecordDecision, ledger: LedgerRequestDep):
+    with ledger.scope(write=True) as (db, shop_id, now_us):
+        return decide_records(db, get_session(db, shop_id, session_id), body, now_us)
+
+
+@router.post(
+    "/{session_id}/plans",
+    response_model=OpeningImportPlanView,
+    status_code=201,
+    responses=REPLAY_HEADER,
+)
+def preview_opening_import(
+    session_id: UUID, body: OpeningImportPreview, key: IdempotencyKey, ledger: LedgerRequestDep
+):
+    with ledger.scope(write=True) as (db, shop_id, now_us):
+        session = get_session(db, shop_id, session_id)
+        receipt, replay = receipted_post(
+            db,
+            shop_id,
+            key,
+            f"/api/v1/migration/sessions/{session_id}/plans",
+            body,
+            lambda: create_opening_plan(db, session, body, now_us),
+        )
+    return write_response(receipt, replay)
+
+
+@router.post("/{session_id}/commit", response_model=OpeningImportExecutionView, status_code=202)
+def commit_openings(
+    session_id: UUID, body: OpeningImportCommit, request: Request, ledger: LedgerRequestDep
+):
+    with ledger.scope(write=True) as (db, shop_id, now_us):
+        return enqueue_openings(
+            db,
+            get_session(db, shop_id, session_id),
+            body,
+            now_us,
+            request.app.state.evidence_storage_path,
+        )
+
+
+@router.get("/{session_id}/report", response_model=ImportReconciliationReport)
+def import_report(
+    session_id: UUID,
+    ledger: LedgerRequestDep,
+    plan_id: UUID | None = None,
+    cursor: Cursor = None,
+    limit: Limit = 10,
+):
+    with ledger.scope() as (db, shop_id, now_us):
+        session = get_session(db, shop_id, session_id)
+        scope = (shop_id, "opening_import_report", session_id, plan_id)
+        query = (
+            select(OpeningImportPlan, OpeningPlanApproval)
+            .outerjoin(
+                OpeningPlanApproval,
+                (OpeningPlanApproval.shop_id == OpeningImportPlan.shop_id)
+                & (OpeningPlanApproval.plan_id == OpeningImportPlan.id),
+            )
+            .where(OpeningImportPlan.shop_id == shop_id, OpeningImportPlan.session_id == session_id)
+        )
+        if plan_id is not None:
+            plan = db.get(OpeningImportPlan, (shop_id, plan_id))
+            if plan is None or plan.session_id != session_id:
+                raise not_found()
+            query = query.where(OpeningImportPlan.id == plan_id)
+        if cursor is not None:
+            query = query.where(OpeningImportPlan.id > UUID(cursor_position(cursor, scope)))
+        plans = db.execute(query.order_by(OpeningImportPlan.id).limit(limit + 1)).all()
+        counts = evidence_review_counts(db, session)
+        posted_count, posted, effective = session_posted_totals(db, session)
+        return ImportReconciliationReport(
+            session_id=session_id,
+            canceled=session.canceled_at_us is not None,
+            unreviewed_record_count=counts.get("unreviewed", 0),
+            eligible_record_count=counts.get("eligible", 0),
+            archived_record_count=counts.get("archived", 0),
+            posted_batch_count=posted_count,
+            posted_total_paisa=posted,
+            effective_total_paisa=effective,
+            items=reconcile_plans(db, shop_id, plans[:limit]),
+            next_cursor=signed_cursor(str(plans[limit - 1][0].id), scope)
+            if len(plans) > limit
+            else None,
+            as_of=datetime_at(now_us),
+        )
+
+
+@approval_router.post("/{plan_id}/approve", response_model=OpeningPlanApprovalView)
+def approve_import(
+    plan_id: UUID, body: OpeningPlanApprovalRequest, request: Request, ledger: LedgerRequestDep
+):
+    with ledger.scope(write=True) as (db, shop_id, now_us):
+        return approve_opening_plan(
+            db, shop_id, plan_id, body, now_us, request.app.state.evidence_storage_path
         )
 
 

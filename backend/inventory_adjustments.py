@@ -5,6 +5,7 @@ from uuid import UUID
 from catalog import get_product, product_view
 from inventory import product_quantity, quantity_as_text, stock_pool, stock_posting_time
 from ledger import LedgerError, check_business_date, conflict, datetime_at
+from purchasing import received_order_line_quantity
 from schemas import (
     MAX_BALANCE_PAISA,
     InventoryAdjustmentReceipt,
@@ -12,24 +13,16 @@ from schemas import (
     InventoryItem,
     StockMovementView,
 )
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
-from table import InventoryAdjustment, InventoryMovement, Product, PurchaseOrderLine, Shop
+from table import InventoryAdjustment, Product, PurchaseOrderLine, Shop
 
 
 def inventory_item(db: Session, product: Product) -> InventoryItem:
     product_id, shop_id = product.id, product.shop_id
     catalog = product_view(db, product)
     pool = stock_pool(db, shop_id, product_id)
-    received = (
-        select(func.coalesce(func.sum(InventoryMovement.quantity_milli), 0))
-        .where(
-            InventoryMovement.shop_id == PurchaseOrderLine.shop_id,
-            InventoryMovement.order_line_id == PurchaseOrderLine.id,
-        )
-        .correlate(PurchaseOrderLine)
-        .scalar_subquery()
-    )
+    received = received_order_line_quantity()
     open_quantity = sum(
         db.scalars(
             select(PurchaseOrderLine.base_quantity_milli - received).where(

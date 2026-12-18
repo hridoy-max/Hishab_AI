@@ -25,7 +25,10 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from ledger import LedgerError
+from routers.account_exports import router as account_exports_router
+from routers.assistant import router as assistant_router
 from routers.catalog import router as catalog_router
+from routers.evidence import approval_router as import_approval_router
 from routers.evidence import router as evidence_router
 from routers.health import router as health_router
 from routers.identity import public_router as public_identity_router
@@ -33,6 +36,8 @@ from routers.identity import router as identity_router
 from routers.identity import verification_router
 from routers.inventory import router as inventory_router
 from routers.ledger import router as ledger_router
+from routers.notifications import router as notifications_router
+from routers.privacy import router as privacy_router
 from routers.purchasing import router as purchasing_router
 from routers.reports import router as reports_router
 from routers.sales import router as sales_router
@@ -60,6 +65,7 @@ def create_app(
     application = FastAPI(title="HishabAI", version="0.1.0", lifespan=lifespan)
     application.state.environment = settings.app_environment
     application.state.evidence_storage_path = settings.evidence_storage_path
+    application.state.account_export_path = settings.account_export_path
     if verification_delivery is not None and settings.app_environment != "test":
         raise RuntimeError("Mail delivery injection requires test environment")
     application.state.verification_delivery = verification_delivery or configured_delivery(settings)
@@ -170,6 +176,11 @@ def create_app(
     application.include_router(sales_router)
     application.include_router(inventory_router)
     application.include_router(evidence_router)
+    application.include_router(import_approval_router)
+    application.include_router(notifications_router)
+    application.include_router(assistant_router)
+    application.include_router(account_exports_router)
+    application.include_router(privacy_router)
     application.include_router(public_identity_router)
     application.include_router(verification_router)
     return application

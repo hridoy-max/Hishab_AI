@@ -7,19 +7,22 @@ from auth.auth import current_identity
 from catalog import (
     create_product,
     create_supplier,
-    get_product,
     product_view,
     supplier_view,
     update_product,
 )
 from fastapi import APIRouter, Depends, Query
 from ledger import datetime_at, receipted_post
+from reorder_settings import product_detail, save_reorder_settings
 from schemas import (
     ErrorEnvelope,
     Page,
     ProductCreate,
+    ProductDetail,
     ProductUpdate,
     ProductView,
+    ReorderSettingsRequest,
+    ReorderSettingsView,
     SupplierCreate,
     SupplierView,
     normalize_name,
@@ -97,16 +100,24 @@ def add_product(body: ProductCreate, key: IdempotencyKey, ledger: LedgerRequestD
     return write_response(receipt, replay)
 
 
-@router.get("/products/{product_id}", response_model=ProductView)
+@router.get("/products/{product_id}", response_model=ProductDetail)
 def read_product(product_id: UUID, ledger: LedgerRequestDep):
     with ledger.scope() as (db, shop_id, _now_us):
-        return product_view(db, get_product(db, shop_id, product_id))
+        return product_detail(db, shop_id, product_id)
 
 
 @router.patch("/products/{product_id}", response_model=ProductView)
 def patch_product(product_id: UUID, body: ProductUpdate, ledger: LedgerRequestDep):
     with ledger.scope(write=True) as (db, shop_id, _now_us):
         return update_product(db, shop_id, product_id, body)
+
+
+@router.patch("/products/{product_id}/reorder-settings", response_model=ReorderSettingsView)
+def patch_reorder_settings(
+    product_id: UUID, body: ReorderSettingsRequest, ledger: LedgerRequestDep
+):
+    with ledger.scope(write=True) as (db, shop_id, now_us):
+        return save_reorder_settings(db, shop_id, product_id, body, now_us)
 
 
 @router.get("/suppliers", response_model=Page[SupplierView])

@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Barrier
 from uuid import UUID, uuid4
 
@@ -34,6 +35,7 @@ def return_sale(
     condition="sellable",
     refund=None,
     key=None,
+    day=CUTOVER,
 ):
     return call(
         app,
@@ -43,7 +45,7 @@ def return_sale(
         key,
         json={
             "expected_version": version,
-            "expected_business_date": CUTOVER.isoformat(),
+            "expected_business_date": day.isoformat(),
             "reason": "Synthetic returned item",
             "refund": refund,
             "lines": [{"original_line_id": line_id, "quantity": quantity, "condition": condition}],
@@ -51,7 +53,9 @@ def return_sale(
     )
 
 
-def reprice(app, token, sale_id, line_id, *, price, version=1, refund=None, payment=None):
+def reprice(
+    app, token, sale_id, line_id, *, price, version=1, refund=None, payment=None, day=CUTOVER
+):
     return call(
         app,
         token,
@@ -59,13 +63,89 @@ def reprice(app, token, sale_id, line_id, *, price, version=1, refund=None, paym
         "POST",
         json={
             "expected_version": version,
-            "expected_business_date": CUTOVER.isoformat(),
+            "expected_business_date": day.isoformat(),
             "reason": "Synthetic agreed price correction",
             "refund": refund,
             "payment": payment,
             "changes": {"prices": [{"original_line_id": line_id, "base_unit_price_paisa": price}]},
         },
     )
+
+
+@pytest.mark.integration
+def test_product_performance_uses_posting_days_and_previous_line_prices(
+    ledger_app, migrated_engine, owners
+):
+    app, (token, _), clock = ledger_app
+    product = create_product(app, token, name="Synthetic A", selling_price_paisa=100).json()["id"]
+    other_product = create_product(
+        app, token, name="Synthetic B", sku="SYN-B", barcode="000124", selling_price_paisa=100
+    ).json()["id"]
+    supply(app, token, product, quantities_and_costs=[(2, 80)])
+    supply(app, token, other_product, quantities_and_costs=[(1, 20)])
+    buyer = customer(app, token)["id"]
+    assert activate(app, token).status_code == 200
+    token = move_to_cutover(clock, migrated_engine, owners[0])
+    sale = checkout(
+        app,
+        token,
+        [item(product, quantity="2"), item(other_product)],
+        customer_id=buyer,
+    ).json()
+    line = sale["items"][0]["id"]
+    increased = reprice(app, token, sale["id"], line, price=150)
+    assert increased.status_code == 201, increased.text
+    day_us = 86_400_000_000
+    clock[0] += day_us
+    token = issued(migrated_engine, owners[0], now=clock[0]).token
+    next_day = CUTOVER + timedelta(days=1)
+    decreased = reprice(app, token, sale["id"], line, price=120, version=2, day=next_day)
+    assert decreased.status_code == 201, decreased.text
+    returned = return_sale(
+        app, token, sale["id"], line, version=3, condition="damaged", day=next_day
+    )
+    assert returned.status_code == 201, returned.text
+
+    path = "/reports/product-performance"
+    params = {
+        "product_id": product,
+        "date_from": CUTOVER.isoformat(),
+        "date_to": next_day.isoformat(),
+    }
+    observed = call(app, token, path, params=params)
+    assert observed.status_code == 200, observed.text
+    assert (
+        observed.json()["net_revenue_paisa"] == 120
+        and observed.json()["gross_profit_paisa"] is None
+    )
+    clock[0] += day_us
+    token = issued(migrated_engine, owners[0], now=clock[0]).token
+    foreign = issued(migrated_engine, owners[1], now=clock[0]).token
+    assert call(app, foreign, path, params=params).status_code == 404
+    assert call(app, None, path, params=params).status_code == 401
+    assert call(app, token, path, params={**params, "date_to": "2100-01-01"}).status_code == 422
+    for day in (CUTOVER, next_day):
+        saved = call(
+            app,
+            token,
+            f"/shop/day-coverage/{day}",
+            "PUT",
+            json={"open_status": "open", "recording_status": "complete", "expected_version": 0},
+        )
+        assert saved.status_code == 200, saved.text
+    first = call(app, token, path, params={**params, "date_to": CUTOVER.isoformat()}).json()
+    assert first["net_revenue_paisa"] == 300 and first["cost_of_goods_paisa"] == 80
+    second = call(app, token, path, params={**params, "date_from": next_day.isoformat()}).json()
+    assert second["price_adjustments_paisa"] == -60 and second["returns_paisa"] == 120
+    assert second["net_revenue_paisa"] == -180 and second["cost_of_goods_paisa"] == -40
+    assert second["gross_margin_basis_points"] is None
+    report = call(app, token, path, params=params).json()
+    assert report["gross_profit_paisa"] == 80 and report["gross_margin_basis_points"] == 6667
+    assert report["damaged_return_loss_paisa"] == 40
+    assert report["sold_base_quantity"] == "2" and report["returned_base_quantity"] == "1"
+    assert report["recording_coverage"]["complete_open_days"] == 2
+    other = call(app, token, path, params={**params, "product_id": other_product}).json()
+    assert other["net_revenue_paisa"] == 100 and other["gross_profit_paisa"] == 80
 
 
 @pytest.mark.integration
