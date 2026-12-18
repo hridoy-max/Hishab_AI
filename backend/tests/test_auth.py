@@ -271,7 +271,7 @@ class SyntheticVerifier:
         return self.identity
 
 
-def test_explicit_synthetic_verifier_contract(test_settings, db_engine):
+def test_explicit_synthetic_verifier_contract(test_settings, migrated_engine):
     from app import create_app
 
     token = secrets.token_urlsafe(32)
@@ -410,7 +410,7 @@ def test_unexpected_error_does_not_leak_secret(auth_app, caplog):
     assert response.headers["x-request-id"] in caplog.text
 
 
-def test_auth_openapi_is_protected_and_public_issuer_absent(auth_app):
+def test_auth_openapi_keeps_protected_routes_and_defers_remaining_features(auth_app):
     paths = auth_app.openapi()["paths"]
     for path, method in [
         ("/api/v1/me", "get"),
@@ -422,12 +422,7 @@ def test_auth_openapi_is_protected_and_public_issuer_absent(auth_app):
             assert paths[path][method]["responses"][status]["content"]["application/json"][
                 "schema"
             ]["$ref"].endswith("/ErrorEnvelope")
-    for path in (
-        "/api/v1/auth/login",
-        "/api/v1/auth/signup",
-        "/api/v1/auth/refresh",
-        "/api/v1/shops",
-    ):
+    for path in ("/api/v1/notifications",):
         assert send(auth_app, path, method="POST").status_code == 404
 
 

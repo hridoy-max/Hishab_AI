@@ -6,12 +6,17 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 
+def pytest_addoption(parser):
+    parser.addoption("--mailpit", action="store_true", help="Run localhost Mailpit SMTP/API tests")
+
+
 @pytest.fixture
 def test_settings(tmp_path):
     # Never read a developer's .env for fixtures. Isolate each test's two paths.
     return Settings(
         _env_file=None,
         app_environment="test",
+        evidence_storage_path=tmp_path / "evidence",
         database_url=f"sqlite+pysqlite:///{(tmp_path / 'development-sentinel.sqlite3').as_posix()}",
         test_database_url=f"sqlite+pysqlite:///{(tmp_path / 'test.sqlite3').as_posix()}",
     )

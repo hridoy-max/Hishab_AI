@@ -6,10 +6,15 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "alembic>=1.14,<2",
+    "defusedxml>=0.7,<1",
+    "email-validator>=2,<3",
     "fastapi>=0.115,<1",
+    "pillow>=12,<13",
     "pwdlib[argon2]>=0.3,<1",
     "pydantic>=2.10,<3",
     "pydantic-settings>=2.7,<3",
+    "pypdf>=6,<8",
+    "python-multipart>=0.0.22,<1",
     "sqlalchemy>=2.0,<3",
     "tzdata>=2024.2",
     "uvicorn>=0.34,<1",

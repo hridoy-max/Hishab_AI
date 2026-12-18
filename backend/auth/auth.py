@@ -1,7 +1,7 @@
 """Password and opaque session security, shared by every protected route.
 
-Session issuance is internal until verified signup, login throttling and
-recovery are implemented. No token issuer or test-account route is exposed.
+Public login calls this shared issuer after persistent request throttling.
+Signup verifies email separately; no account seed or verification bypass exists.
 """
 
 import hashlib
@@ -11,18 +11,19 @@ import time
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Annotated, Protocol
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from database import get_db
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pwdlib import PasswordHash
 from pwdlib.exceptions import HashVerificationError, UnknownHashError
-from sqlalchemy import select, text, update
+from sqlalchemy import case, delete, select, text, update
 from sqlalchemy.orm import Session
-from table import AuthSession, User
+from table import AuthSession, RefreshToken, User
 
 SESSION_LIFETIME_US = 30 * 60 * 1_000_000
+REFRESH_LIFETIME_US = 30 * 24 * 60 * 60 * 1_000_000
 password_hasher = PasswordHash.recommended()
 bearer = HTTPBearer(auto_error=False)
 
@@ -41,6 +42,8 @@ class Identity:
 class IssuedSession:
     token: str = field(repr=False)
     expires_at_us: int
+    refresh_token: str = field(repr=False)
+    refresh_expires_at_us: int
 
 
 def utc_now_us() -> int:
@@ -87,7 +90,7 @@ def user_can_authenticate(user: User | None, now_us: int) -> bool:
 def issue_session(db: Session, user_id: UUID, password: str, now_us: int) -> IssuedSession:
     """Own the transaction; require an already verified account and its password.
 
-    This never verifies email. Future login must throttle before calling it.
+    This never verifies email. Public login throttles before calling it.
     Call with a dedicated, clean database session.
     """
     if db.in_transaction():
@@ -112,18 +115,60 @@ def issue_session(db: Session, user_id: UUID, password: str, now_us: int) -> Iss
             raise AuthenticationError()
         if replacement is not None:
             user.password_hash = replacement
-        token = secrets.token_urlsafe(32)
-        expires = now_us + SESSION_LIFETIME_US
-        db.add(
-            AuthSession(
-                user_id=user_id,
-                token_digest=token_digest(token),
-                created_at_us=now_us,
-                expires_at_us=expires,
-            )
-        )
+        db.execute(delete(RefreshToken).where(RefreshToken.expires_at_us <= now_us))
+        auth_session = AuthSession(id=uuid4(), user_id=user_id)
+        issued = rotate_credentials(db, auth_session, now_us, now_us + REFRESH_LIFETIME_US)
         db.commit()
-        return IssuedSession(token, expires)
+        return issued
+    except Exception:
+        db.rollback()
+        raise
+
+
+def rotate_credentials(
+    db: Session, auth_session: AuthSession, now_us: int, refresh_expires: int
+) -> IssuedSession:
+    access = secrets.token_urlsafe(32)
+    refresh = secrets.token_urlsafe(32)
+    expires = min(now_us + SESSION_LIFETIME_US, refresh_expires)
+    auth_session.token_digest = token_digest(access)
+    auth_session.created_at_us = now_us
+    auth_session.expires_at_us = expires
+    db.add(auth_session)
+    # The session must exist before the refresh token's foreign key is written.
+    db.flush()
+    db.add(
+        RefreshToken(
+            token_digest=token_digest(refresh),
+            session_id=auth_session.id,
+            expires_at_us=refresh_expires,
+        )
+    )
+    return IssuedSession(access, expires, refresh, refresh_expires)
+
+
+def refresh_session(db: Session, token: str, now_us: int) -> IssuedSession:
+    digest = token_digest(token)
+    try:
+        db.execute(text("BEGIN IMMEDIATE"))
+        refresh = db.get(RefreshToken, digest)
+        if refresh is None or refresh.expires_at_us <= now_us:
+            raise AuthenticationError()
+        auth_session = db.get(AuthSession, refresh.session_id)
+        if auth_session.revoked_at_us is not None or not user_can_authenticate(
+            db.get(User, auth_session.user_id), now_us
+        ):
+            raise AuthenticationError()
+        if refresh.consumed:
+            auth_session.revoked_at_us = max(now_us, auth_session.created_at_us)
+            db.commit()
+            raise AuthenticationError()
+        if now_us < auth_session.created_at_us:
+            raise AuthenticationError()
+        refresh.consumed = True
+        issued = rotate_credentials(db, auth_session, now_us, refresh.expires_at_us)
+        db.commit()
+        return issued
     except Exception:
         db.rollback()
         raise
@@ -197,8 +242,13 @@ def revoke_sessions(db: Session, identity: Identity, now_us: int, *, all_devices
         else:
             # Cancel issuance already in progress when global logout commits.
             user.auth_generation += 1
-        db.execute(query.values(revoked_at_us=now_us))
+        db.execute(query.values(revoked_at_us=sql_revocation_time(now_us)))
         db.commit()
     except Exception:
         db.rollback()
         raise
+
+
+def sql_revocation_time(now_us: int):
+    # Requests can capture their clocks before a concurrent rotation commits.
+    return case((AuthSession.created_at_us > now_us, AuthSession.created_at_us), else_=now_us)

@@ -1,10 +1,10 @@
 # HishabAI implementation progress
 
-**Current snapshot: 2 December 2026.** Historical task logs below retain their original dates. Use [the build spec](HishabAI_Build_Spec.md) for requirements, [README](README.md) for setup and [AGENTS.md](AGENTS.md) for work rules.
+**Current snapshot: 18 December 2026.** Historical task logs below retain their original dates. Use [the build spec](HishabAI_Build_Spec.md) for requirements, [README](README.md) for setup and [AGENTS.md](AGENTS.md) for work rules.
 
 ## Evidence and current state
 
-The owner authorized the Universal Guide's flat backend environment and a stop after setup. This supersedes the earlier proposed nested app/services/repositories structure. Setup implementation is complete. The owner subsequently approved incremental backend development with a mandatory permission gate after every part. Public health and the password/session security foundation are implemented. The owner selected app-managed authentication and explicitly deferred email-verified signup to a later approved phase. The committed baseline is f691a99ec2f4ccb214c6934a468c3ef6a81cd321; the authentication foundation is on feat/auth-foundation, now authorized for commit and push (see publication checkpoint below). Shop/accounting features remain pending.
+The owner authorized incremental backend development with a mandatory permission gate after each part. Environment/health, password/session security, and the complete local signup -> Mailpit verification/resend -> login -> identity/logout flow are implemented. The current phase is based on published commit `b13dc13ef9e3048389c57991f4bb953c86c3943b` and remains uncommitted on `feat/verified-signup-login`. The previously uncommitted runtime note was preserved. Local SQLite is now explicitly migrated to `0002_signup` after backup; there are no users in the developer database. Password recovery and session refresh are now implemented on the same branch. Migration `0003_recovery_refresh` was verified on disposable SQLite databases. Shop bootstrap and owner-scoped lookup through /me are implemented. Customer ledger and manual posting are now implemented. Entry revisions and dependent corrections are implemented. Daily and outstanding reports, entry CSV export, product catalog, supplier masters, purchasing, receiving and supplier settlement are implemented.
 
 - [x] Owner explicitly confirmed this is a new project with only a uv environment prepared.
 - [x] Read all four supplied documents, the manifest and greeting script; inspected repository files and Git status before edits.
@@ -13,7 +13,7 @@ The owner authorized the Universal Guide's flat backend environment and a stop a
 - [x] Phase 0 repository inspection. Initially no backend application existed. The environment setup below now supplies app/config/database files, Alembic infrastructure and setup tests; the first subsequent part adds only public health endpoints.
 - [~] Phase 1 contract reconciliation. Product invariants are substantial; identity and module-specific contracts remain open below.
 - [x] Phase 2 environment setup. Created and verified the flat backend environment, local .venv/.env/.local, shared ORM metadata, Alembic environment and 13 setup tests. This is not feature or full-backend completion.
-- [~] Phase 3 backend modules: health and password/session foundation complete; verified signup/public login/recovery/refresh, shops, posting, catalog, inventory, imports, assistant, reports and remaining operations pending. Stop for owner permission before the next part.
+- [~] Phase 3 backend modules: health, password/session foundation and verified signup/public login, password recovery and refresh, and shop bootstrap, customer ledger and manual posting, revisions and dependent corrections, daily/outstanding reports, entry CSV export, product catalog, suppliers, purchasing, receiving, supplier settlement, itemized sales, returns, invoice corrections and inventory adjustments complete; stock planning, imports, assistant and remaining operations pending. Stop for owner permission before the next part.
 - [ ] Phase 4 full SQLite verification; PostgreSQL parity requires its own later isolated environment.
 - [ ] Phase 5 backend completion report with actual results.
 - [ ] Phase 6 stop and record explicit frontend approval.
@@ -45,7 +45,7 @@ This is a historical readiness review; R01/R02 and the current ledgers below hav
 
 | ID / gate | Finding grounded in the supplied spec | Required resolution or evidence |
 |---|---|---|
-| R01 - identity/shop | Owner chose app-managed authentication on 2 December. Passwords, opaque sessions, /me and device/global logout are implemented and tested. | Email delivery, verified signup, public login throttling, recovery and refresh contracts remain pending the next phase. Shops remain separate future work. |
+| R01 - identity/shop | App-managed signup, Mailpit verification/resend, public login, identity and device/global logout implemented. | Recovery and refresh are implemented. Shop bootstrap is implemented. Customer ledger and posting are implemented. Revisions and dependent corrections are implemented. Next approval: extracted record review and reconciliation. Real SMTP configuration exists but no production provider was contacted. |
 | R02 - foundation | Environment and identity foundation complete, with 0001_identity migration and synthetic-verifier startup protection. | Financial writer/retry adapter and domain constraints remain future work. Auth transaction tests do not establish financial correctness. |
 | R03 — ledger | Entry kinds are described in prose; the API exposes a generic kind. Unique active cash/day and explicit zero exist in prose but the daily cash create/revise operation is not precisely defined. | Freeze discriminated entry schemas, customer/category requirements, cash-total replacement/revision semantics and zero exceptions. Verify opening is first/once, including onboarding with zero and a later attempted opening. Obtain approval for financial choices. |
 | R04 — ledger/sales | Money bounds exist for normal entries, but invoice totals, aggregate balance bounds, quantity maximums, conversion representability and precision limits are unspecified. SQLite storage is limited to thousandths. | Specify field and aggregate bounds, supported product precision, conversion rounding/rejection rules and overflow checks. Provide integer/decimal boundary fixtures; do not round incompatible quantities silently. |
@@ -78,58 +78,65 @@ This is a historical readiness review; R01/R02 and the current ledgers below hav
 | Area | Actual evidence | Next verification |
 |---|---|---|
 | Python / SQLite runtime | Existing init/ interpreter reports Python 3.11.15 and SQLite 3.50.4. | Verify actual application connection setup, constraints and BEGIN IMMEDIATE behavior once implemented. |
-| Database infrastructure | Shared metadata, foreign keys, User/AuthSession and 0001_identity migration verified on isolated SQLite; auth issuance/revocation use writer reservation. Developer database not migrated. | Shop/accounting migrations, financial transaction adapter, audit and idempotency remain pending. |
+| Database infrastructure | Migrations through `0013_durable_extraction` tested on disposable SQLite files, including preservation of existing ledger entries and receipts. The developer SQLite database was last migrated to `0002_signup`. | Apply pending revisions to the developer file before starting the updated backend. |
 | PostgreSQL parity / Supabase | No connection or deployment performed. | Later approved isolated parity/rehearsal environment. |
-| Setup, health and auth tests | Current full backend suite: 66 passed, zero failures/skips. Includes unit, file-backed SQLite/migration, HTTP/OpenAPI and auth security cases. Coverage was not remeasured; the historical 99% figure does not describe current code. | Public auth lifecycle, shop/business, worker and PostgreSQL suites remain future work. |
+| Backend suite | Full suite with real Mailpit passed 179 tests with zero skips. | PostgreSQL verification remains future work. |
 | Frontend / E2E | Not started; approval pending. | Backend completion report, explicit approval, then integration tests. |
 
 ## Endpoint tracker
 
-Each row corresponds to the planned inventory. Paths are relative to /api/v1 except /health/*. App-managed authentication is selected; additional public authentication lifecycle endpoints await their approved phase. Retain both expected and observed routes on audit and record discrepancies.
+Each row corresponds to the planned inventory. Paths are relative to /api/v1 except /health/*. App-managed signup, verification, resend, login, logout, recovery and refresh are implemented. The backend confirmation document is unprefixed `/auth/verify-email` and excluded from OpenAPI. Retain both expected and observed routes on audit and record discrepancies.
 
 | Method | Endpoint | Purpose | Implementation | Test Status |
 |---|---|---|---|---|
 | GET | `/health/live` | Process liveness | Implemented | Passed |
 | GET | `/health/ready` | Schema readiness | Implemented | Passed |
-| GET | `/me` | Verified identity; shop=null, capabilities=[] until shop phase | Implemented | Passed |
+| GET | `/me` | Verified identity; own shop or null, capabilities=[] | Implemented | Passed |
 | POST | `/auth/logout` | Revoke current device session | Implemented | Passed |
 | POST | `/auth/logout-all` | Revoke current owner sessions | Implemented | Passed |
-| POST | `/shops` | Bootstrap shop | Not implemented | Not run |
-| GET | `/customers` | Find customers | Not implemented | Not run |
-| POST | `/customers` | Create customer and optional opening | Not implemented | Not run |
-| GET | `/customers/{id}` | Read customer details | Not implemented | Not run |
-| PATCH | `/customers/{id}` | Edit or archive customer | Not implemented | Not run |
-| GET | `/customers/{id}/ledger` | Read full due and paged history | Not implemented | Not run |
-| POST | `/entries` | Book manual financial entry | Not implemented | Not run |
-| GET | `/entries` | Filter audit list | Not implemented | Not run |
-| GET | `/entries/{id}` | Trace a posting | Not implemented | Not run |
-| POST | `/entries/{id}/revisions` | Amend or void | Not implemented | Not run |
-| POST | `/correction-plans` | Preview dependent correction | Not implemented | Not run |
-| POST | `/correction-plans/{id}/commit` | Confirm correction group | Not implemented | Not run |
+| POST | `/auth/signup` | Pending signup and verification email | Implemented | Passed |
+| POST | `/auth/resend-verification` | Rotate and resend eligible pending verification | Implemented | Passed |
+| POST | `/auth/verify-email` | Consume single-use email proof | Implemented | Passed |
+| POST | `/auth/login` | Verified password login with throttling | Implemented | Passed |
+| POST | `/auth/forgot-password` | Request a password reset email | Implemented | Passed |
+| POST | `/auth/reset-password` | Reset password and revoke all devices | Implemented | Passed |
+| POST | `/auth/refresh` | Rotate session credentials | Implemented | Passed |
+| POST | `/shops` | Bootstrap shop | Implemented | Passed |
+| GET | `/customers` | Find customers | Implemented | Passed |
+| POST | `/customers` | Create customer and optional opening | Implemented | Passed |
+| GET | `/customers/{id}` | Read customer details | Implemented | Passed |
+| PATCH | `/customers/{id}` | Edit or archive customer | Implemented | Passed |
+| GET | `/customers/{id}/ledger` | Read full due and paged history | Implemented | Passed |
+| POST | `/entries` | Book manual financial entry | Implemented | Passed |
+| GET | `/entries` | Filter audit list | Implemented | Passed |
+| GET | `/entries/{id}` | Trace a posting | Implemented | Passed |
+| POST | `/entries/{id}/revisions` | Amend or void | Implemented | Passed |
+| POST | `/correction-plans` | Preview dependent correction | Implemented | Passed |
+| POST | `/correction-plans/{id}/commit` | Confirm correction group | Implemented | Passed |
 | POST | `/customers/{id}/writeoffs` | Forgive part of unpaid debt | Not implemented | Not run |
-| GET | `/reports/daily` | Daily operating report | Not implemented | Not run |
-| GET | `/reports/outstanding` | Total positive dues | Not implemented | Not run |
-| GET | `/exports/entries.csv` | Download filtered entries | Not implemented | Not run |
-| GET | `/products` | Browse catalog | Not implemented | Not run |
-| POST | `/products` | Add product and units | Not implemented | Not run |
-| GET | `/suppliers` | Browse suppliers | Not implemented | Not run |
-| POST | `/suppliers` | Create supplier | Not implemented | Not run |
-| POST | `/purchases` | Create purchase order | Not implemented | Not run |
-| POST | `/purchases/{id}/receive` | Receive against order | Not implemented | Not run |
-| POST | `/supplier-payments` | Settle supplier payable | Not implemented | Not run |
-| GET | `/suppliers/{id}/ledger` | Supplier balance and history | Not implemented | Not run |
-| POST | `/sales` | Post itemized invoice | Not implemented | Not run |
-| POST | `/sales/{id}/returns` | Return sold items | Not implemented | Not run |
-| POST | `/sales/{id}/adjustments` | Correct source invoice | Not implemented | Not run |
-| POST | `/shop/sales-mode/activate` | Switch recording mode | Not implemented | Not run |
-| GET | `/inventory/summary` | Read current inventory | Not implemented | Not run |
-| GET | `/inventory/products/{id}/movements` | Trace stock history | Not implemented | Not run |
+| GET | `/reports/daily` | Daily operating report | Implemented | Passed |
+| GET | `/reports/outstanding` | Total positive dues | Implemented | Passed |
+| GET | `/exports/entries.csv` | Download filtered entries | Implemented | Passed |
+| GET | `/products` | Browse catalog | Implemented | Passed |
+| POST | `/products` | Add product and units | Implemented | Passed |
+| GET | `/suppliers` | Browse suppliers | Implemented | Passed |
+| POST | `/suppliers` | Create supplier | Implemented | Passed |
+| POST | `/purchases` | Create purchase order | Implemented | Passed |
+| POST | `/purchases/{id}/receive` | Receive against order | Implemented | Passed |
+| POST | `/supplier-payments` | Settle supplier payable | Implemented | Passed |
+| GET | `/suppliers/{id}/ledger` | Supplier balance and history | Implemented | Passed |
+| POST | `/sales` | Post itemized invoice | Implemented | Passed |
+| POST | `/sales/{id}/returns` | Return sold items | Implemented | Passed |
+| POST | `/sales/{id}/adjustments` | Correct source invoice | Implemented | Passed |
+| POST | `/shop/sales-mode/activate` | Switch recording mode | Implemented | Passed |
+| GET | `/inventory/summary` | Read current inventory | Implemented | Passed |
+| GET | `/inventory/products/{id}/movements` | Trace stock history | Implemented | Passed |
 | PATCH | `/products/{id}/reorder-settings` | Set planning assumptions | Not implemented | Not run |
-| POST | `/migration/sessions` | Start a private import | Not implemented | Not run |
-| POST | `/migration/sessions/{id}/files` | Attach evidence | Not implemented | Not run |
-| POST | `/migration/sessions/{id}/analyze` | Queue extraction | Not implemented | Not run |
-| GET | `/migration/sessions/{id}` | Poll session progress | Not implemented | Not run |
-| GET | `/migration/sessions/{id}/records` | Inspect extracted candidates | Not implemented | Not run |
+| POST | `/migration/sessions` | Start a private import | Implemented | Passed |
+| POST | `/migration/sessions/{id}/files` | Attach evidence | Implemented | Passed |
+| POST | `/migration/sessions/{id}/analyze` | Queue extraction | Implemented | Passed |
+| GET | `/migration/sessions/{id}` | Poll session progress | Implemented | Passed |
+| GET | `/migration/sessions/{id}/records` | Inspect raw extracted evidence | Implemented | Passed |
 | PATCH | `/migration/sessions/{id}/records/{record_id}` | Correct extraction | Not implemented | Not run |
 | POST | `/migration/sessions/{id}/decisions` | Decide eligibility | Not implemented | Not run |
 | POST | `/migration/sessions/{id}/plans` | Calculate dry run | Not implemented | Not run |
@@ -145,14 +152,14 @@ Each row corresponds to the planned inventory. Paths are relative to /api/v1 exc
 | POST | `/account/export` | Request complete data export | Not implemented | Not run |
 | GET | `/account/export/{id}` | Poll or retrieve export | Not implemented | Not run |
 | POST | `/account/privacy-requests` | Record data request | Not implemented | Not run |
-| POST | `/purchase-receipts/{id}/returns` | Return purchased goods | Not implemented | Not run |
-| POST | `/inventory/adjustments` | Open stock, count or register damage | Not implemented | Not run |
+| POST | `/purchase-receipts/{id}/returns` | Return purchased goods | Implemented | Passed |
+| POST | `/inventory/adjustments` | Open stock, count or register damage | Implemented | Passed |
 | PUT | `/shop/day-coverage/{date}` | Confirm recording completeness | Not implemented | Not run |
-| POST | `/migration/sessions/{id}/cancel` | Stop pending work | Not implemented | Not run |
-| GET | `/migration/sessions/{id}/files/{file_id}` | Inspect original evidence | Not implemented | Not run |
-| GET | `/sales/{id}` | Inspect original invoice for return | Not implemented | Not run |
-| GET | `/products/{id}` | Inspect product and units | Not implemented | Not run |
-| PATCH | `/products/{id}` | Edit master data or archive | Not implemented | Not run |
+| POST | `/migration/sessions/{id}/cancel` | Stop pending extraction | Implemented | Passed |
+| GET | `/migration/sessions/{id}/files/{file_id}` | Inspect original evidence | Implemented | Passed |
+| GET | `/sales/{id}` | Inspect original invoice for return | Implemented | Passed |
+| GET | `/products/{id}` | Inspect product and units | Implemented | Passed |
+| PATCH | `/products/{id}` | Edit master data or archive | Implemented | Passed |
 
 ## Historical dependency-only setup verification — 26 November 2026
 
@@ -326,7 +333,347 @@ Documentation-only cleanup corrects three encoding artifacts in the auth contrac
 
 ## Next actionable work
 
-1. Stop now and ask the owner for permission for the next backend phase.
-2. Proposed next phase: email-verified signup and public login. Resolve email delivery and define verification/token delivery and login throttling before exposing these routes. Plan recovery/refresh lifecycle explicitly; no external identity provider is needed.
-3. Shop creation and actual business capabilities remain a later approved part; no accounting feature can run without verified identity and ownership enforcement.
-4. Preserve full-backend completion, frontend approval and separate PostgreSQL migration gates. Password/session foundation is not complete authentication or backend completion.
+1. Request explicit approval for extracted record review and reconciliation. Confirm candidate fields, how corrections preserve raw evidence, and which review decisions are required before a posting plan can be prepared.
+2. Preserve the full-backend completion, frontend approval and PostgreSQL migration gates.
+
+## Local endpoint inspection server - 2 December 2026
+
+The owner requested running the backend to inspect endpoints. Starting revision: `b13dc13ef9e3048389c57991f4bb953c86c3943b`, clean `feat/auth-foundation` branch. Started the backend interpreter with `-m uvicorn app:app --host 127.0.0.1 --port 8001` from `backend/`, using PowerShell `Start-Process -WindowStyle Hidden` and ignored stdout/stderr files under `backend/.local/`. The first attempt on port 8000 failed with a bind conflict; the existing unrelated application was left running. The HishabAI server is left running on port 8001 for the owner.
+
+Live urllib HTTP checks: `/docs` and `/openapi.json` return 200, OpenAPI title is HishabAI and lists exactly the five implemented endpoints; `/health/live` returns 200 with status ok; `/health/ready` returns 503 with status not_ready because the local database remains unmigrated; `/api/v1/me` and POSTs to both logout routes return the expected 401 without credentials. No migration, real account, auth bypass, environment edit or application-code change was performed. The existing 66-test verification remains applicable; the unit suite was not repeated for server startup. This runtime note is a local documentation change after the published commit; no additional commit/push was requested.
+
+## Backend part 3: verified signup, Mailpit and usable login - 2 December 2026
+
+Authorization: the owner requested a plan followed by implementation of the next phase. The agreed scope was signup -> email verification -> login -> /me -> logout. The owner then explicitly selected Mailpit for development, expiring single-use tokens, clickable verification links, resend, blocking unverified users, configurable real SMTP later, reuse of the existing auth architecture, incremental tests and a stop before any next phase. The temporary local-file email approach was replaced before completion by the explicitly requested Mailpit SMTP integration.
+
+Starting revision: `b13dc13ef9e3048389c57991f4bb953c86c3943b`. Branch: `feat/verified-signup-login`. Preserved the pre-existing uncommitted runtime progress note. Read the guide, spec, instructions, README, tracker, callers and tests. Reused the foundation's password/session issuer, verifier, revocation, error envelopes and database infrastructure. No agents were delegated and no new service/repository package, frontend project, hosted database or real email provider was introduced.
+
+### Implemented contract and files
+
+- `schemas.py`: shared normalized email policy, strict signup/login/verification/resend shapes, masked input secrets and safe responses. Added email-validator 2.4.0 and dnspython 2.9.2 through uv; no DNS deliverability queries. Runtime requirements export regenerated with hashes; existing lock versions preserved.
+- `table.py` and migration `0002_signup`: PendingSignup (email, Argon2 password hash, unique verification digest and timestamps) and AuthRateLimit (digest keys/counts/windows). The new migration preserves existing identities, refuses noncanonical legacy email values for explicit reconciliation, and creates no fake data.
+- `auth/registration.py`: atomic pending signup, single-use verification, token rotation/resend, and public login using the existing issuer. No user/session becomes active before email proof. Verified/disabled accounts cannot be replaced by repeated signup. Resend preserves pending password. SMTP runs outside database locks. Persistent, atomic per-identifier/per-peer/global throttling applies before expensive password work.
+- `auth/delivery.py`: standard-library SMTP, Mailpit/local configuration, TLS/STARTTLS certificate verification for real providers, safe timeout/failure handling and test-only injection. Trusted public origin builds links; request Host is never trusted. Defaults keep delivery disabled until configured. No SMTP credential-bearing environment file was read for display or edited.
+- `auth/http.py`, app and router integration: 8 KiB auth JSON limit, safe 400/401/403/413/415/422/429/500/503 errors, Retry-After, protected existing routes, public signup/verify/resend/login. The small backend `/auth/verify-email` confirmation document uses a token fragment, clears it from browser history, and performs an explicit POST on confirmation under nonce CSP/no-referrer/no-store. It is not a frontend application or financial feature.
+- README, Build Spec, AGENTS and current tracker updated to match this approved phase. Existing health/session assertions updated for the actual new routes and schema. Password recovery, refresh and all shop/business APIs remain unimplemented.
+
+### Commands and actual verification
+
+Commands below run from the repository root unless stated otherwise.
+
+| Command / check | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q --basetemp .local/pytest-signup-baseline` | Existing baseline: 66 passed in 9.12s. |
+| `git switch -c feat/verified-signup-login` | Created task branch while preserving the runtime note. |
+| `$env:UV_PROJECT_ENVIRONMENT = Join-Path (Get-Location) 'backend/.venv'; uv add 'email-validator>=2,<3' --cache-dir .uv-cache` | Added the two email-validation distributions; existing versions preserved. Network/Git operations used approved sandbox escalation. |
+| Alembic `command.upgrade(..., '0001_identity')`, then `command.revision(..., rev_id='0002_signup', autogenerate=True)` on a fresh ignored SQLite probe | Generated the actual schema change; reviewed and added legacy-email preflight before final verification. |
+| `./backend/.venv/Scripts/python.exe -m pytest backend/tests/test_registration.py -q --basetemp .local/pytest-registration-core` | Initial registration-core slice: 19 passed in 5.23s. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --basetemp .local/pytest-signup-first` | Initial transport-independent iteration: 102 passed in 13.83s. Superseded by final Mailpit/link/resend verification below. |
+| Mailpit adapter iteration (`--basetemp .local/pytest-signup-mailpit-adapter`) | 41 failures / 59 passed from a stale LocalMailboxDelivery name during adapter replacement. Fixed the middleware reference and removed obsolete test cases; final runs below pass. No such class remains in the final source. |
+| `docker version --format '{{.Server.Version}}'` | Docker daemon unavailable. Used the official standalone Windows binary instead; no Docker installation/configuration changes. |
+| Official Mailpit release lookup/download | GitHub API lookup hit a public rate limit; release HTML supplied v1.34.1 and the Windows amd64 SHA-256. Downloaded/extracted under ignored `.local/mailpit-v1.34.1`; SHA-256 matched `6a562cb4d37d5806fa024e0614de7513e0b132934d47bd9b249bed1ff31eced3`. An initial `--version` probe was unsupported; it did not affect installation. |
+| Mailpit executable with `--listen 127.0.0.1:8025 --smtp 127.0.0.1:1025 --database <ignored local file> --disable-version-check --quiet` via `Start-Process -WindowStyle Hidden` | Running; readiness 200. Removed inherited MP_* settings from only the launch process to avoid accidental forwarding/relay configuration. No external email sent. |
+| `./backend/.venv/Scripts/python.exe -m pytest backend/tests/test_signup_http.py backend/tests/test_mail_delivery.py -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-mailpit-flow` | 31 passed in 14.18s, including actual Mailpit SMTP/API round trip, resend invalidation, verification, login and logout. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-signup-final` | **117 passed in 32.93s**, zero failures/skips. Includes all previous foundation tests, migration preservation/reconciliation, token expiry/replay/concurrency/rollback, resend, login failures/throttling, body limits, SMTP security/failure, production guards, and HTTP/OpenAPI. |
+| `uv export --locked --no-dev --no-emit-project --format requirements.txt --output-file requirements.txt --cache-dir .uv-cache --offline` | Runtime export regenerated with hashes. |
+| `./backend/.venv/Scripts/python.exe -m ruff check backend`; `... -m ruff format --check backend` | All checks passed; 25 Python files formatted. Earlier generated import/style issues were fixed before the final run. |
+| `uv pip check --python backend/.venv/Scripts/python.exe --cache-dir .uv-cache` | All 40 installed packages compatible. |
+| `uv lock --check --python backend/.venv/Scripts/python.exe --cache-dir .uv-cache --offline --no-python-downloads` | Passed; manifest/lock agree. |
+
+### Browser and running developer environment
+
+An isolated synthetic SQLite database and backend on port 8002 were used for the browser probe. Actual signup sent an email through Mailpit. Chrome opened the received link, the fragment disappeared from the URL, and clicking the Bengali confirmation button showed successful email verification. Live HTTP then confirmed login -> /me -> logout, with no access token present in the server log. The test server was stopped afterward; no synthetic account was inserted into the development database.
+
+Before enabling the new routes on the developer server, inspected its database: only an empty Alembic version table, quick_check=ok. Created and verified backup `backend/.local/before-signup-4520f8f222a643b7a67ce0554a09b3a3.sqlite3` using SQLite's backup API. Explicit Alembic upgrade/check applied `0001_identity` and `0002_signup`; no new upgrade operations remained, integrity=ok, foreign_keys=1 and user count=0. No reset/downgrade or business-data rewrite occurred.
+
+Restarted only this project's earlier server and stopped the isolated probe. Current Uvicorn command from backend/: `./.venv/Scripts/python.exe -m uvicorn app:app --host 127.0.0.1 --port 8001 --no-proxy-headers`. Nonsecret process environment selects development + Mailpit 127.0.0.1:1025 + PUBLIC_BASE_URL=http://127.0.0.1:8001; real .env unchanged. Mailpit remains at http://127.0.0.1:8025. The unrelated port-8000 application was preserved. Live checks: /health/live=200, /health/ready=200, /openapi.json=200 with nine API paths, /auth/verify-email=200, Mailpit readiness=200. Browser was returned to the current Swagger docs.
+
+### Handoff limits and next dependency
+
+This completes only the approved signup/email-verification/login phase. No production SMTP delivery, PostgreSQL parity, recovery/refresh, financial behavior, worker durability or full-product completion is claimed. Production TLS behavior is unit-tested with a fake SMTP client; actual email integration uses Mailpit only. Coverage was not remeasured. Running the default suite without `--mailpit` explicitly skips the one optional local-SMTP integration case; the final full run used `--mailpit` and skipped none.
+
+Next: stop and request permission for the recovery/refresh phase, then resolve reset-token revocation and refresh rotation/reuse contracts. Shop creation and business capabilities remain a later approved part. No commit/push was performed for this phase. Source/migration/tests/docs diff and exclusion of real .env files, databases, Mailpit binaries/messages and ignored test artifacts are checked before final handoff.
+
+## Backend part 4: password recovery and session refresh — 17 December 2026
+
+The owner approved this phase. Added the backend password reset email and document, a 15-minute single-use reset proof, password change with all-device revocation, and rotating refresh credentials with a 30-day absolute expiry. Reuse of a rotated refresh token revokes the affected device session. New login responses carry both credentials. Migration `0003_recovery_refresh` preserves existing access-only sessions and adds the password reset and refresh digest tables.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-recovery-final` | **126 passed in 40.22s**, zero failures/skips. Covers the real Mailpit recovery email and HTTP flow, schema upgrade and roundtrip, digest storage, concurrency, expiry, rotation, logout and reuse. |
+| `./backend/.venv/Scripts/ruff.exe check backend` | All checks passed. |
+| `git diff --check` | Passed. Git reported Windows line-ending notices. |
+
+The first run found a missing UUID import, which was fixed. The subsequent run passed 124 tests before the SMTP failure and legacy-session migration checks were added. The new revision was tested on disposable files. The developer SQLite database remains at its previously recorded revision and requires the new migration before serving the updated app. The reset page was checked through HTTP. Its JavaScript interaction, real-provider delivery and PostgreSQL were outside this verification. Recovery responses use a common status and body, while synchronous SMTP can introduce timing differences. Changes remain uncommitted on `feat/verified-signup-login`; real environment files and local test/Mailpit artifacts are ignored.
+
+Next dependency: explicit owner approval for shop bootstrap and its owner-scoped idempotency contract.
+
+## Backend part 5: shop bootstrap — 17 December 2026
+
+The owner approved shop bootstrap. Added `POST /api/v1/shops` and own-shop discovery through `GET /api/v1/me`. Migration `0004_shop_bootstrap` adds one shop per owner and its owner-scoped bootstrap receipt. Same-key canonical retries replay the saved 201. Reusing the key with a different name returns `KEY_REUSED`, and a different key after bootstrap returns `SHOP_EXISTS`. The service rechecks session validity under the SQLite write reservation. The shop and receipt commit together.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_shops.py backend/tests/test_setup.py --basetemp .local/pytest-shop-targeted` | **19 passed in 6.66s**. Covers owner isolation, validation, concurrency, retry, rollback, revocation and schema metadata. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-shop-verified` | **132 passed in 56.34s** with zero skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend` and `./backend/.venv/Scripts/ruff.exe format --check backend` | Passed. |
+| `git diff --check` | Passed. Git reported Windows line-ending notices. |
+
+The first full run found a synthetic verifier test that called `/me` without a migrated database. The fixture now uses disposable migrated SQLite. Neither the developer database nor its environment file was modified. The new migration is verified on disposable SQLite only. Changes remain uncommitted on `feat/verified-signup-login`.
+
+Next dependency: explicit approval for customer ledger and posting and resolution of the financial contract decisions in the readiness review.
+
+## Customer ledger and posting contract review — 17 December 2026
+
+The owner approved starting this phase. Reviewed the existing shop ownership and bootstrap receipt, the ledger API inventory, and R03 through R06. The source has no customer ledger or posting implementation. The rules below are proposed where the specification leaves a financial decision open. Obtain owner approval before implementing writes.
+
+| Area | Proposed rule for approval |
+|---|---|
+| Opening due | Allow a positive opening only during customer creation. Omitted or explicit zero creates no entry and closes the opening opportunity. Opening increases receivable only. |
+| Collection allocation | Settle the customer's oldest open obligation first, including opening due, then credit sales and approved debit adjustments, in posting order. Allocate partial payments across obligations. Apply a credit adjustment in the same obligation order and keep it separate from money received. Reject excess collection and any reduction that would create negative due. |
+| Daily cash sales | Allow one initial aggregate total per shop and Dhaka business date, including an explicit zero. A distinct second submission conflicts. Any correction uses the later approved revision workflow. |
+| Amount bounds | Use existing strict 1–100,000,000 paisa per-entry limits and documented zero exceptions. Keep aggregate balances within signed 64-bit integer range and reject overflow before writing. |
+| Idempotency | Require a shop-scoped UUID key on customer creation and entry posting. Commit the saved receipt with the successful write. Replay success before checking the current business date. Failed writes do not consume the key. |
+
+No backend source or schema was changed in this review. The previous 132-test result remains the latest executable verification.
+
+## Backend part 6: customer ledger and manual posting — 17 December 2026
+
+The owner approved the proposed posting rules. Implemented customer creation with one optional opening due, customer search/detail/edit/archive, paged ledger and entry history, and the approved typed posting kinds. FIFO allocations link collections and credits to their obligations. The persisted cash sales total distinguishes explicit zero from absence. Migration `0005_customer_ledger` enforces tenant references, cash/day and opening/customer uniqueness, and append-only storage for originals, allocations, identity revisions and receipts. Successful posting and receipt creation are atomic. Signed cursors use process-local signing keys and expire when the backend restarts.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_ledger.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-ledger-second` | 32 passed in 14.84s. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-ledger-final` | **139 passed in 77.10s**, zero failures or skips. Includes migration metadata/roundtrip, isolation, strict money and dates, FIFO and partial allocation, simultaneous collections, same-key retry, cash zero, transaction rollback and append-only checks. |
+| `./backend/.venv/Scripts/ruff.exe check backend` | Passed. |
+| `./backend/.venv/Scripts/ruff.exe format --check backend` | Passed, 36 files. |
+| `git diff --check` | Passed. Git reported Windows line-ending notices. |
+
+An initial date-change test advanced beyond the access token's expiry. The test now logs in again after advancing the clock and verifies that authenticated replay still returns the original receipt. Migration testing used disposable SQLite, including an upgrade from the shop revision. The developer database and credential-bearing environment files were left untouched. PostgreSQL and future revisions and reports were outside this verification. Changes remain uncommitted on `feat/verified-signup-login`.
+
+Next dependency: owner approval to begin entry revisions and dependent corrections, including reallocation and historical balance rules.
+
+## Entry revision and dependent correction contract review — 17 December 2026
+
+The owner approved starting this phase. Reviewed the append-only entries and allocation model, ledger read paths, correction endpoint inventory and full-history validation requirement. Current balances use original obligation amounts and original allocation rows. Revisions will need a shared effective ledger calculation for reads, new posts and correction previews.
+
+Proposed rules for owner approval:
+
+1. Recalculate affected customer balances and allocations in original posting order. Each collection or debt credit settles the oldest remaining obligation available at that point. A later sale cannot cover an earlier collection. Reject any proposed group that leaves an intermediate negative balance or exceeds the signed 64-bit balance limit. Report the blocking entry IDs.
+2. A direct revision can amend or void an eligible entry if following entries keep their allocations. If a later allocation would change, require the preview and commit workflow even when the final due is unchanged. Preview the before/after allocations and balances. Freeze the proposed changes and affected history, including new posts since preview, and revalidate them in the commit transaction. Keep original allocations for audit and record the effective replacements separately.
+3. Opening due may be amended down to zero and cannot be voided. A voided cash total ends the active record for its original day, returning that day to missing until another valid total exists. A confirmed zero remains an active total. Changes for an archived customer require the owner to restore the customer before committing.
+
+Example: a 600-paisa opening followed by a 500-paisa collection cannot be reduced to 400 on its own. A single correction plan may reduce the opening to 400 and the collection to 400 if the owner confirms both corrections. A subsequent credit sale cannot make the unrevised 500-paisa collection valid at the time it was recorded.
+
+No backend files or migration were changed during this review. The previous full suite result remains 139 passed.
+
+## Backend part 7: entry revisions and dependent corrections — 17 December 2026
+
+The owner approved the historical balance, allocation and correction rules. Added direct revisions, correction previews and atomic group commits. An account's effective history drives customer balances, allocations and subsequent postings. This calculates balances from ordered history on demand. Correction groups preserve before/after amounts and allocation changes, and the original entries and allocations remain in the audit trail. Migration `0006_entry_corrections` adds append-only revision and plan storage, swaps cash uniqueness to an effective-state trigger, and extends durable receipts to store commit responses.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_ledger.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-corrections-initial` | 34 passed in 15.72s. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_corrections.py --maxfail=1 --tb=short --basetemp .local/pytest-corrections-contract` | 4 passed in 11.66s before adding the populated migration check. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-corrections-full` | **144 passed in 73.64s**, zero failures/skips. Covers intermediate negative balances, allocation changes, stale plans, scope isolation, concurrent replay, cash replacement, atomic rollback, and populated SQLite migration with integrity checks. |
+| `./backend/.venv/Scripts/ruff.exe check backend` and `./backend/.venv/Scripts/ruff.exe format --check backend` | Passed, 39 files formatted. |
+| `git diff --check` | Passed. Git reported Windows line-ending notices. |
+
+The new schema was applied only to disposable SQLite databases. The developer database and credential-bearing environment files were left untouched. PostgreSQL parity and large-ledger performance were outside verification. Changes remain uncommitted on `feat/verified-signup-login`.
+
+Next dependency: owner approval for reports and CSV export using the effective ledger.
+
+## Backend part 8: daily and outstanding reports and CSV export — 18 December 2026
+
+The owner approved the three read routes. Daily totals use effective ledger values, distinguish missing cash from recorded zero, and count revisions posted after the original Dhaka business day. The outstanding report calculates the shop-wide balance and customer count before pagination and rejects a cursor when the result changes. The audit CSV covers at most 31 inclusive business days and carries the original and corrected amounts, effective version and void status. It uses UTF-8 with BOM and escapes spreadsheet formula prefixes in free text.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_reports.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-reports-targeted` | 32 passed in 16.08s. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-reports-full` | **149 passed in 136.04s**, zero failures/skips. Includes inclusive date ranges, corrections and voids, pagination and stale cursors, tenant isolation, revoked sessions, and CSV escaping and format. |
+| `./backend/.venv/Scripts/ruff.exe check backend` and `./backend/.venv/Scripts/ruff.exe format --check backend` | Passed, 42 files formatted. |
+| `git diff --check` | Passed. Git reported Windows line-ending notices. |
+
+The endpoints reuse the current SQLite schema. The developer database and real environment files were left untouched. Verification uses disposable SQLite and Mailpit. Large-ledger performance and PostgreSQL parity were outside scope. Changes remain uncommitted on `feat/verified-signup-login`.
+
+Next dependency: owner approval for product catalog and suppliers.
+
+## Backend part 9: product catalog and suppliers — 18 December 2026
+
+The owner approved product and supplier master data. Products support browse, create, detail, optimistic edits and archival, with SKU and barcode uniqueness scoped to the shop. Confirmed alternate conversions use exact decimal strings stored as integer thousandths and are retained in immutable unit versions. Suppliers support create and owner-scoped browse. The create routes reuse the shop's idempotency receipts. Migration `0007_catalog_suppliers` adds the four catalog tables and guards against mutation or extension of completed unit versions.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-catalog-schema` | 27 passed in 7.54s, including Alembic metadata checks. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_catalog.py --maxfail=1 --tb=short --basetemp .local/pytest-catalog-contract` | 5 passed in 11.55s before adding the maximum-quantity assertion. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-catalog-full` | **154 passed in 144.41s**, zero failures/skips. Covers shop isolation, code conflicts, concurrent creates, receipt rollback, exact conversion limits, archival and supplier validation. |
+| `./backend/.venv/Scripts/ruff.exe check backend` and `./backend/.venv/Scripts/ruff.exe format --check backend` | Passed, 46 files formatted. |
+| `git diff --check` | Passed. Git reported Windows line-ending notices. |
+
+The development database and real environment files were left untouched. Migration verification used disposable SQLite. Supplier editing/archive, purchasing, inventory and payable postings are separate work. Changes remain uncommitted on `feat/verified-signup-login`.
+
+Next dependency: owner approval for purchasing and stock receiving, including quantity, invoice matching, cost and payable contracts.
+
+## Purchasing and stock receiving contract review — 18 December 2026
+
+The owner approved starting this phase. Reviewed the catalog conversion versions, supplier master, transaction and receipt mechanisms, purchasing contract and readiness findings R04, R05, R07, R09 and R12. The repository has no purchase orders, stock movements, purchase receipts, supplier liabilities or supplier payment routes. Approval of the policies below is needed before implementing financial and stock effects.
+
+1. **Order and receipt quantities.** An order reserves neither stock nor payables. Freeze the selected product unit version per order line and convert quantities to exact base-unit thousandths. Allow partial receipts. Post up to the remaining ordered quantity only. Out-of-order, excessive or unrepresentable quantities stay under review.
+2. **Invoice matching and review.** The owner confirms the supplier invoice reference, invoice line and matching order line. Distinct confirmed lines can post even when other lines in the delivery are pending. Missing, unmatched or unconfirmed lines remain traceable under review and affect neither sellable stock nor payables until approved. Within this phase, one supplier invoice reference belongs to one order, and one invoice line posts once. Multiple deliveries under that invoice can post distinct invoice lines. A single invoice line split across deliveries stays under review until matched in full.
+3. **Cost and liability.** Use the confirmed net line total in integer paisa as receipt cost and supplier liability. Order estimates do not authorize costs. No automatic allocation of invoice-wide freight, tax or discounts. Invoices with unreconciled charges remain under review until the owner confirms the final line amounts. Stock movement, cost, payable, audit and receipt commit together.
+4. **Supplier payments.** Record an actual payment separately with a single method and explicit allocations to open receipts for the same supplier. Allow partial settlement. Reject amounts above the remaining payable, and require the allocations to sum to the payment. Record money movement without recording an operating expense. Supplier returns and order cancellation remain separate work.
+
+Proposed write operations use shop-scoped idempotency keys, with permanent uniqueness for accepted supplier invoice lines. No backend files or migration changed during this review. The previous full-suite result remains 154 passed.
+
+## Backend part 10: purchasing, receiving and supplier payments — 18 December 2026
+
+The owner approved the purchase order, invoice matching, cost and supplier payment rules. Added purchase order creation, partial receiving with review resubmission, supplier payments and a paginated supplier liability ledger. The order API requires the product unit version observed by the caller, and the saved order preserves that conversion. Owner-confirmed invoice lines post stock and cost, which are also the source of receipt liabilities. Confirmed zero-cost lines increase stock with zero liability. Payment rows represent recorded money out and allocate to specific receipts. They do not create operating expenses. Migration `0008_purchasing_receiving` adds append-only records and unique accepted invoice-line effects.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_purchasing.py backend/tests/test_catalog.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-purchasing-targeted` | 36 passed in 8.73s. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-purchasing-final` | **158 passed in 63.79s**, zero failures/skips. Includes mixed and partial receipts, unresolved evidence, exact units, stale catalog snapshots, foreign supplier denial, duplicate invoice effects, retry/rollback, racing payments, and schema checks. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend`, and `git diff --check` | Passed. |
+
+Verified on disposable SQLite. The developer database and real environment files were left untouched. Invoice confirmation is an authenticated owner action. Invoice file ingestion, supplier returns, order cancellation, inventory issues and cost-of-goods posting remain future work. Changes remain uncommitted on `feat/verified-signup-login`.
+
+Next dependency: approval for itemized sales and settlement, including tender, discounts, stock relief and receivable rules.
+
+## Itemized sales and settlement contract review — 18 December 2026
+
+The owner approved starting this phase. Reviewed purchase receipts and the stock journal, catalog price and unit versions, the customer FIFO ledger, daily reports and the build specification. No itemized sale, stock issue, invoice tender or sales-mode activation currently exists. The following proposed rules affect financial behavior and need owner approval.
+
+1. **Pricing and discount.** Treat the configured catalog price as paisa per base unit and snapshot it on the invoice. Reject missing prices and stale product versions. Calculate exact quantity times price, round each line half-up to integer paisa, then distribute the invoice discount proportionally by largest remainder using invoice line order to break ties. Require a positive final invoice total. Price overrides, separate tax/freight and zero-total invoices are outside the initial contract.
+2. **Payment and receivable.** Allow one or more distinct owner-recorded methods from cash, bKash, Nagad and bank. Record actual net amounts received, with no excess tender, cash change or advances. The remainder becomes an invoice-linked obligation and requires an active customer. Later collections use the existing oldest-first allocation, including legacy opening dues. The sale recognizes full net revenue once. Its invoice-linked due and later collections do not add revenue again.
+3. **Stock and cost.** Use exact base-unit quantities and reject sales above available stock. Deduct stock and allocate cost at the current moving weighted average, rounded half-up to paisa. Allocate the remaining cost on depletion and preserve the resulting invoice cost snapshot. Invoice, stock issue, payment and customer due commit atomically. Returns and invoice corrections keep their own approval gate.
+4. **Dhaka cutover.** Require owner confirmation and a future Dhaka business date for the one-way switch to itemized sales. From that date the manual cash-total and manual credit-sale posting routes reject new sales. Reports use aggregate sources before cutover and itemized invoices from cutover. Legacy sale corrections remain tied to their original dates.
+
+No backend files or migration changed during this review. The latest executable verification remains 158 passed.
+
+## Backend part 11: itemized sales and settlement — 18 December 2026
+
+The owner approved catalog pricing and discounts, mixed tenders, FIFO allocation, weighted-average valuation and the Dhaka cutover. Added cutover scheduling, invoice checkout and invoice detail. The sale commits its invoice, stock issue and original costs, tender, invoice-linked customer receivable and saved response together. Checkout validates the product version and available stock. Daily reports switch from aggregate entries to invoice revenue on the activation date. Ledger entry detail and CSV identify invoice-linked dues by source.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_setup.py backend/tests/test_health.py backend/tests/test_purchasing.py backend/tests/test_reports.py --maxfail=1 --tb=short --basetemp .local/pytest-sales-regression` | 36 passed in 43.45s. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_sales.py backend/tests/test_reports.py --maxfail=1 --tb=short --basetemp .local/pytest-sales-report-join` | 9 passed in 28.51s. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-sales-final` | **162 passed in 199.18s**, zero failures/skips. Includes Dhaka cutover, stock and cost depletion, discounts, mixed payment, FIFO due, rollback, last-unit concurrency, and reporting/export. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend`, and `git diff --check` | Passed. |
+
+The first full run exposed an ambiguous report join after adding CSV source IDs. The explicit ledger join fixed the failure, and both the focused and final full runs passed. Migration `0009_itemized_sales` was verified on disposable SQLite. The developer database and real environment files were left untouched. Returns, source invoice corrections and PostgreSQL verification remain pending. Changes remain uncommitted on `feat/verified-signup-login`.
+
+Next dependency: owner approval for returns and source invoice corrections, including refund, stock condition, allocation and original-cost rules.
+
+## Returns and source invoice corrections contract review — 18 December 2026
+
+The owner approved starting this phase. Reviewed the sales invoices and tender records, the FIFO customer ledger, receipt liabilities, stock position and readiness issues R08 and R10. The existing code preserves original invoice and stock costs but has no return or source invoice adjustment routes. The following material posting rules need approval.
+
+1. **Customer returns.** Reference the original sale line and specify quantity and condition per returned line. Use original sale units and cumulative net value after discount; the last portion receives any remaining paisa. Reduce only the unpaid balance on that invoice first. Record an actual refund for the remainder, with an explicit amount, payment method and owner confirmation. No store credit or reduction of another invoice's debt.
+2. **Returned stock.** Return sellable goods to stock at the original allocated cost, prorated with the same cumulative rounding rule. For damaged goods, record receipt and disposal atomically, leave sellable stock unchanged, and record the original allocated cost as a separate non-cash loss. Cap total returns at original sold quantities and reject duplicate or excessive claims.
+3. **Supplier returns.** Reference an accepted purchase receipt line and cap returned quantity by the original line and currently available stock. Use the original net receipt value for settlement. Credit that receipt's remaining payable first, then require confirmation of any actual supplier refund. Remove stock at current moving-average cost and record the difference between carrying cost and supplier credit/refund separately as valuation variance.
+4. **Invoice corrections.** Allow source-invoice price and discount changes while no return has posted against that invoice. Preserve original invoice rows and stock issues. A decrease follows the same invoice-only due reduction and verified refund rule. An increase requires actual incremental tender or a named active customer's linked due. To change products or quantities, use a return and a replacement sale. All writes require the current Dhaka date, expected source version, a reason and a shop-scoped idempotency key.
+
+No backend files or migration changed during this review. The latest executable verification remains 162 passed.
+
+## Backend part 12: returns and source invoice corrections — 18 December 2026
+
+The owner approved customer and supplier returns and source invoice corrections. The customer return applies to the original invoice's open dues first and records only a confirmed refund backed by actual payment. Partial returns allocate original cost and net price cumulatively. Sellable stock is restored at original cost, and damaged receipt and disposal are recorded together with a separate loss. Supplier returns credit the original receipt, record confirmed incoming refunds and measure variance against current weighted-average cost. Source price and discount adjustments retain the original invoice and stock issue. Invoice detail shows changes, and daily reports include sale revenue/cost reversals and refunds on their posting dates. Historical ledger corrections that would alter collection allocations backing a refund are blocked.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_setup.py backend/tests/test_health.py backend/tests/test_sales.py backend/tests/test_purchasing.py backend/tests/test_corrections.py --maxfail=1 --tb=short --basetemp .local/pytest-returns-regression` | 40 passed in 42.11s. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_returns.py --maxfail=1 --tb=short --basetemp .local/pytest-returns-contract-final` | 5 passed in 17.32s before the final audit and fully paid receipt assertions. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-returns-final` | **167 passed in 168.36s**, zero failures/skips. Includes partial return rounding, stock condition, supplier variance, source corrections, historical allocation dependency, concurrency, rollback, and migration checks. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend`, and `git diff --check` | Passed. |
+
+An early targeted run found missing test fixture imports. They were corrected before the passing targeted and full runs. Migration `0010_returns_corrections` was verified on disposable SQLite. The developer database and credential-bearing environment files were left untouched. Refunds and incrementally collected amounts are owner-confirmed records. No payment provider was called. Changes remain uncommitted on `feat/verified-signup-login`.
+
+Next dependency: owner approval for inventory adjustments and stock history, including opening stock, counting, damage and unknown valuation rules.
+
+## Inventory adjustments and stock history contract review — 18 December 2026
+
+The owner approved starting this phase. The current stock position combines purchase receipts, sales, customer returns and supplier returns. It assumes known carrying cost, and the three inventory API routes are pending. The following posting rules need approval before changing quantities or valuation.
+
+1. **Opening stock.** Allow one positive opening quantity per product before any stock movement. Record the confirmed total value in paisa when known. Omitted value means unknown, while explicit zero means confirmed zero value.
+2. **Physical counts.** The entered quantity is the physical stock observed, including an explicit zero. Use the current stock version and Dhaka business date to reject stale submissions. Record the difference and its reason. A matching count records the observation without a quantity movement. Surpluses use a confirmed value when available and otherwise have unknown cost. Shortages reduce stock and record a separate non-cash loss at carrying cost where known.
+3. **Damage.** Record the positive quantity removed and the reason. Refuse removal above sellable stock. Damage carries a separate non-cash loss, with unknown valuation shown as incomplete.
+4. **Mixed valuation.** Keep known-cost and unknown-cost quantities separate. For unassigned sales, count shortages and damage, consume the unknown-cost quantity first and report cost as partial whenever the movement includes unknown stock. Use moving weighted-average cost for the known portion. Customer returns restore the original known/unknown mix. A supplier return linked to a verified-cost receipt requires enough known-cost stock, so the valuation variance can be calculated.
+
+The read endpoints will show current quantities, cost coverage, remaining purchase orders and source-linked movement history. No backend code or schema changed. The most recent executable verification remains 167 passed.
+
+## Backend part 13: inventory adjustments and stock history — 18 December 2026
+
+The owner approved opening stock, physical counts, damage and the treatment of unknown costs. Added current stock summary, source-linked movement history and append-only inventory adjustments. Summary and receiving, checkout and returns use the same signed stock history. Positive adjustments preserve known value or unknown quantity. Unassigned issues use unknown-cost quantities first, while supplier returns require known-cost stock. Returns restore the historical cost mix cumulatively at the product precision. Reports expose the known component and leave total cost incomplete where unknown stock participates.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_setup.py backend/tests/test_sales.py backend/tests/test_returns.py --maxfail=1 --tb=short --basetemp .local/pytest-stock-regression` | 22 passed in 27.41s. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_inventory.py --maxfail=1 --tb=short --basetemp .local/pytest-stock-contract` | 3 passed in 3.49s. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-stock-full` | **170 passed in 63.04s**, zero failures or skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend`, and `git diff --check` | Passed. |
+
+Migration `0011_inventory_adjustments` was verified on disposable SQLite. Existing cost snapshots are treated as known because earlier sale routes accepted only known-cost receipts. Stock summaries rebuild from the journal in the current snapshot. Large-journal performance and PostgreSQL parity were outside verification. The developer database and real environment files were left untouched. Changes remain uncommitted on `feat/verified-signup-login`.
+
+Next dependency: approval for private import and evidence ingestion and decisions on allowed formats, size, storage and access.
+
+## Private import and evidence ingestion contract review — 18 December 2026
+
+The owner approved starting the phase. Reviewed R13/R14, the import contracts, and existing authentication and shop isolation. No import storage or upload handlers currently exist. The proposal below defines the local intake and access policy for owner approval.
+
+1. Accept PDF, PNG, JPEG, UTF-8 CSV and macro-free XLSX. Validate the actual format and reject malformed or encrypted files and spreadsheets containing macros or external links. Treat formulas as inert evidence. Limit one file to 10 MiB. Limit documents to 50 PDF pages or 20 megapixels per image, and tabular files to 100,000 rows. Cap XLSX expanded content at 100 MiB. A session can hold up to 25 files and 100 MiB.
+2. Store originals outside SQLite in a private local directory with generated names. Record checksums and evidence metadata in SQLite. Within the same session, identify an identical upload and return its existing file reference. Authorize every status and download request against the owner's shop and import session. Provide downloads as attachments without public links or inline rendering.
+3. This phase creates and reads staging sessions, attaches originals, and allows authenticated retrieval. No financial or stock postings, extraction workers, OCR providers or external transfers. Use synthetic files locally. Production retention, deletion, regional storage, and OCR consent remain separate decisions.
+
+No backend code or schema changed in this contract review. The latest full-suite result remains 170 passed.
+
+## Backend part 14: private import and evidence staging — 18 December 2026
+
+The owner approved the local intake and access policy. Added session creation and status, multipart upload and authenticated original download. Originals use generated paths in private storage and immutable SQLite metadata. Intake validates formats and resource limits. The service deduplicates an identical file within its own session, checks downloads against the saved SHA-256 and rechecks owner authorization. Session and file staging have no financial effects.
+
+| Command from the repository root | Result |
+|---|---|
+| `uv add 'python-multipart>=0.0.22,<1' 'pillow>=12,<13' 'pypdf>=6,<8' 'defusedxml>=0.7,<1'` with `UV_PROJECT_ENVIRONMENT=backend/.venv` | Resolved and installed four locked dependencies after sandboxed network access failed and authorized PyPI access succeeded. |
+| `uv export --locked --no-dev --no-emit-project --format requirements.txt --output-file requirements.txt --offline` and `uv lock --check --offline` with `UV_CACHE_DIR=.local/uv-cache` | Passed. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_evidence.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-evidence-targeted` | 31 passed in 13.26s. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-evidence-final` | **174 passed in 158.89s**, zero failures or skips. The previous full run stopped with Mailpit offline. Restarting Mailpit on loopback resolved it. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend`, and `git diff --check` | Passed. |
+
+Migration `0012_private_evidence` was verified on disposable SQLite. The developer database and credential-bearing environment files were untouched. Abrupt termination before SQLite commit can leave an uncatalogued file on disk. No API route can retrieve it. Extraction, OCR, financial posting and production storage verification remain pending. Changes are uncommitted.
+
+Next dependency: approval for durable extraction jobs and worker recovery, including the parser and OCR policy.
+
+## Durable extraction and worker recovery contract review — 18 December 2026
+
+The owner approved starting the phase. Reviewed the private original store, authenticated session routes and readiness items R13/R14. No extraction worker or job table exists. The following parser and lifecycle policies need owner approval before implementation.
+
+1. Extract CSV and XLSX rows and selectable PDF text locally. Preserve row, sheet or page locators and parser version. Treat formulas and extracted text as inert evidence. Images and scanned pages without usable text remain marked as needing OCR. No external transfer or OCR provider is included.
+2. Enqueue one task per file in SQLite. A repeated request for the same session, file set and parser version returns the existing job. Commit each file's output and terminal state together. A two-minute lease renewed every 30 seconds allows another worker to recover interrupted work. Permit three total attempts for transient failures or expired leases. Invalid evidence fails without retries.
+3. Owner cancellation stops queued work and blocks in-flight work from publishing after cancellation commits. Completed file results remain available for later review. The worker records extraction evidence only, with no financial or stock posting.
+
+No backend code or schema changed in this review. The latest full-suite result remains 174 passed.
+
+Final publication-scope review: repository-configured `git diff --check` passed; 26 modified/new source/docs files inspected for whitespace and high-confidence credential patterns, and existing locked package versions preserved. `git check-ignore` confirms real .env, environments, database/backup files, Mailpit binary/messages and test artifacts are excluded. An earlier command-local `core.autocrlf=false` override misclassified Windows CRLF as trailing whitespace; the normal repository configuration passes and no Git configuration was changed. No remaining failing check is known.
+
+## Durable local extraction and worker recovery — 18 December 2026
+
+The owner approved the local parser, lease and cancellation policies. Added three owner-authenticated operations (analyze, cancel and read raw records), a durable SQLite queue and a standalone worker. CSV, XLSX and selectable PDF content retain source locators. Images and textless PDF pages are flagged for OCR. File output and terminal task state commit together. Synthetic tests cover worker recovery, stale leases, cancellation and retry after a failed transaction. The endpoint tracker has 53 implemented and 18 pending operations.
+
+| Command from the repository root | Result |
+|---|---|
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_evidence.py backend/tests/test_setup.py backend/tests/test_health.py --maxfail=1 --tb=short --basetemp .local/pytest-extraction-schema` | 31 passed in 15.54s. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q backend/tests/test_extraction.py --maxfail=1 --tb=short --basetemp .local/pytest-extraction-confirm` | 5 passed in 15.13s. |
+| `./backend/.venv/Scripts/python.exe -m pytest -q --mailpit --maxfail=1 --tb=short --basetemp .local/pytest-extraction-full` | **179 passed in 186.31s**, zero failures or skips. |
+| `./backend/.venv/Scripts/ruff.exe check backend`, `./backend/.venv/Scripts/ruff.exe format --check backend` and `git diff --check` | Passed. |
+
+Verified migration `0013_durable_extraction` on disposable SQLite files. The developer database and credential-bearing environment files were untouched. The worker saves evidence only. OCR and financial imports are pending. PostgreSQL parity remains unverified. Changes are uncommitted on `feat/verified-signup-login` at `b13dc13ef9e3048389c57991f4bb953c86c3943b`.
+
+Next dependency: explicit approval for extracted record review and reconciliation.
+
+## Extracted record review contract — 18 December 2026
+
+The owner authorized the next backend part and waived a separate start confirmation. Reviewed the extraction record model, list endpoint, worker tests and import requirements. The backend currently stores immutable raw records identified internally by task and ordinal. The list returns source provenance and raw content. The planned correction and decision endpoints have no implementation.
+
+The specification defines versioned corrections and eligibility decisions. The allowed corrections and the decision that makes a record eligible for planning still need a product rule. For a first release, the proposed contract is to preserve the original content, append owner corrections to a versioned candidate, and require an explicit owner decision before the candidate can enter a posting plan. Archive would exclude the candidate. A later correction would clear its eligibility until the owner reviews the new version. Approval, balance changes and posting would remain separate operations.
+
+Before implementing, confirm whether the first release should review customer-ledger candidates only or include supplier, inventory and sales candidates. Implement the agreed candidate schema and versioned correction and decision routes, extend the existing record list, then verify stale versions, tenant isolation and correction after a decision on SQLite. No source code, migration or test change was made during this contract review. The verified baseline remains 179 tests passed.
