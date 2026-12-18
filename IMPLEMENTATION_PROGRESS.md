@@ -4,7 +4,7 @@
 
 ## Evidence and current state
 
-The authorized local backend scope is implemented and verified. There are 71 OpenAPI operations and no open endpoint in the tracker. The working tree is based on `9993b1f449a415c22618c526d6d8e7af1173c171` on `feat/verified-signup-login`, with subsequent phases uncommitted. The developer SQLite database was last recorded at `0002_signup`. Disposable test databases were verified through `0023_customer_writeoffs`. Frontend work is stopped pending the owner's explicit approval.
+The authorized local backend scope is implemented and verified. There are 71 OpenAPI operations and no open endpoint in the tracker. The backend was committed as `13a1982` on `feat/verified-signup-login`. Developer and disposable SQLite databases are at `0023_customer_writeoffs`. The local API and worker are running. Frontend work is stopped pending the owner's explicit approval.
 
 - [x] Owner explicitly confirmed this is a new project with only a uv environment prepared.
 - [x] Read all four supplied documents, the manifest and greeting script; inspected repository files and Git status before edits.
@@ -78,7 +78,7 @@ This is a historical readiness review; R01/R02 and the current ledgers below hav
 | Area | Actual evidence | Next verification |
 |---|---|---|
 | Python / SQLite runtime | Existing init/ interpreter reports Python 3.11.15 and SQLite 3.50.4. | Verify actual application connection setup, constraints and BEGIN IMMEDIATE behavior once implemented. |
-| Database infrastructure | Migrations through `0023_customer_writeoffs` tested on disposable SQLite files, including preservation of existing ledger entries and receipts. The developer SQLite database was last migrated to `0002_signup`. | Apply pending revisions to the developer file before starting the updated backend. |
+| Database infrastructure | Migrations through `0023_customer_writeoffs` tested on disposable SQLite files, including preservation of existing ledger entries and receipts. The developer SQLite database was backed up and upgraded to the same head. | PostgreSQL verification remains future work. |
 | PostgreSQL parity / Supabase | No connection or deployment performed. | Later approved isolated parity/rehearsal environment. |
 | Backend suite | Full suite with real Mailpit passed 194 tests with zero skips. | PostgreSQL verification remains future work. |
 | Frontend / E2E | Not started; approval pending. | Backend completion report, explicit approval, then integration tests. |
@@ -945,3 +945,9 @@ The owner approved the final planned endpoint. Added `POST /api/v1/customers/{cu
 **Database and deployment.** Alembic upgrade and model comparison passed on disposable SQLite through `0023_customer_writeoffs`. The developer database remains at its last recorded revision, `0002_signup`; no migration was applied to it during this task. The backend run, migration, Mailpit and worker commands are in [README.md](README.md#migrations-and-verification). The test suite used local Mailpit and did not contact a production SMTP service or a hosted database.
 
 **Separate work.** PostgreSQL parity and production migration, OCR, full history replay, model fallback, future operational forecasts and privacy request resolution remain outside the verified scope. Frontend development and integration have not started. Development stops here pending explicit frontend approval.
+
+## Backend commit and local startup — 18 December 2026
+
+The owner requested a local commit and backend startup. Commit `13a1982` contains the verified backend. The existing developer SQLite database was copied with SQLite's backup API and the copy passed `PRAGMA integrity_check`. The backup is `backend/.local/before-0023-20261218T151934Z-9428c2a1.sqlite3`. From `backend/`, `./.venv/Scripts/python.exe -m alembic upgrade head` succeeded, `alembic current` reported `0023_customer_writeoffs (head)`, and `alembic check` reported no new upgrade operations.
+
+Started Uvicorn on `127.0.0.1:8001` and the local extraction and export worker with the documented Mailpit overrides. The live and ready probes, Swagger and OpenAPI each returned HTTP 200. The live OpenAPI reports 71 operations. An unauthenticated request to `/api/v1/me` returned HTTP 401. Mailpit responded with HTTP 200. No credential-bearing files were edited or staged. The verified source is unchanged from the 194-test completion run. No push or frontend work was performed.

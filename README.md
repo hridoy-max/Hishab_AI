@@ -9,7 +9,7 @@ The backend supports **signup, Mailpit email verification and resend, login, pas
 - Mailpit inbox: http://127.0.0.1:8025
 - Mailpit SMTP: 127.0.0.1:1025 (local capture only; no forwarding configured)
 
-The previous local run used port 8001. The developer database was backed up before upgrading to `0002_signup`. Upgrade to `0023_customer_writeoffs` before running the updated application against that database. The test suite upgrades isolated SQLite files.
+The local API and worker were started on 18 December 2026. The developer database was backed up and upgraded from `0002_signup` to `0023_customer_writeoffs`. The test suite upgrades isolated SQLite files.
 
 ## Try the complete flow
 
