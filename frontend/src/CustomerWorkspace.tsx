@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError } from './auth'
 import type { Identity } from './auth'
-import { addCustomer, formatPaisa, normalizeDigits, parsePaisa, readLedgerResource, todayInDhaka } from './customers'
+import { addCustomer, formatPaisa, normalizeDigits, parsePaisa, todayInDhaka } from './customers'
 import type { Customer, Entry, LedgerPage, NewCustomer, Page, PostingKind } from './customers'
 import CustomerPosting from './CustomerPosting'
 import EntryCorrection from './EntryCorrection'
 import { correctionStorageKey, readCorrectionDraft } from './corrections'
 import ShopReports from './ShopReports'
+import ShopCatalog from './ShopCatalog'
+import ShopPurchases from './ShopPurchases'
+import { message, useLedgerPages } from './useLedgerPages'
 import './workspace.css'
 
 interface Access {
@@ -15,44 +18,6 @@ interface Access {
   onExpired: () => void
 }
 
-function usePages<T extends Page<{ id: string }>>({ token, onExpired }: Access, path: string) {
-  const [page, setPage] = useState<T>()
-  const [query, setQuery] = useState<{ cursor: string | null }>({ cursor: null })
-  const [pending, setPending] = useState(true)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    const controller = new AbortController()
-    void readLedgerResource<T>(token, path, query.cursor, controller.signal).then(next => {
-      if (controller.signal.aborted) return
-      setPage(previous => {
-        if (!query.cursor || !previous) return next
-        const seen = new Set(previous.items.map(item => item.id))
-        return { ...next, items: [...previous.items, ...next.items.filter(item => !seen.has(item.id))] }
-      })
-    }).catch(failure => {
-      if (controller.signal.aborted) return
-      if (failure instanceof ApiError && failure.status === 401) onExpired()
-      else setError(message(failure))
-    }).finally(() => {
-      if (!controller.signal.aborted) setPending(false)
-    })
-    return () => controller.abort()
-  }, [token, path, query, onExpired])
-
-  function load(cursor: string | null) {
-    if (pending) return
-    setPending(true)
-    setError('')
-    setQuery({ cursor })
-  }
-
-  return { page, pending, error, load }
-}
-
-function message(error: unknown) {
-  return error instanceof Error ? error.message : 'অনুরোধটি সম্পন্ন হয়নি। আবার চেষ্টা করুন।'
-}
 
 const entryNames: Record<string, string> = {
   opening: 'শুরুর বাকি',
@@ -77,7 +42,7 @@ function CustomerList({ access, query, archived, selected, onSelect }: {
 }) {
   const params = new URLSearchParams({ archived: String(archived) })
   if (query) params.set('q', query)
-  const { page, pending, error, load } = usePages<Page<Customer>>(access, '/customers?' + params)
+  const { page, pending, error, load } = useLedgerPages<Page<Customer>>(access, '/customers?' + params)
   return (
     <div aria-busy={pending}>
       {page && page.items.length === 0 && <p className="ledger-empty">{query
@@ -121,7 +86,7 @@ function CustomerHistory({ access, id, scope, onPosting, onPosted, onCorrected, 
   onRefresh: () => void
   disabled: boolean
 }) {
-  const { page, pending, error, load } = usePages<LedgerPage>(access, '/customers/' + id + '/ledger')
+  const { page, pending, error, load } = useLedgerPages<LedgerPage>(access, '/customers/' + id + '/ledger')
   const storageKey = correctionStorageKey(scope, id)
   const [entryId, setEntryId] = useState(() => readCorrectionDraft(storageKey)?.entryId)
   const recoveryEntry = !entryId ? readCorrectionDraft(storageKey)?.entryId : undefined
@@ -222,7 +187,8 @@ export default function CustomerWorkspace({ token, shop, userId, onExpired, onLo
   const access = { token, onExpired }
   const attempts = useRef(new Map<string, string>())
   const [query, setQuery] = useState('')
-  const [view, setView] = useState<'ledger' | 'reports'>('ledger')
+  const [view, setView] = useState<'ledger' | 'reports' | 'catalog' | 'purchases'>('ledger')
+  const [purchasesOpened, setPurchasesOpened] = useState(false)
   const [archived, setArchived] = useState(false)
   const [selected, setSelected] = useState<string>()
   const [creating, setCreating] = useState(false)
@@ -340,12 +306,27 @@ export default function CustomerWorkspace({ token, shop, userId, onExpired, onLo
           disabled={posting || pending || logoutPending} onClick={() => setView('ledger')}>গ্রাহকের খাতা</button>
         <button type="button" className="secondary" aria-current={view === 'reports' ? 'page' : undefined}
           disabled={posting || pending || logoutPending} onClick={() => setView('reports')}>রিপোর্ট</button>
+        <button type="button" className="secondary" aria-current={view === 'catalog' ? 'page' : undefined}
+          disabled={posting || pending || logoutPending} onClick={() => setView('catalog')}>পণ্য ও সরবরাহকারী</button>
+        <button type="button" className="secondary" aria-current={view === 'purchases' ? 'page' : undefined}
+          disabled={posting || pending || logoutPending} onClick={() => {
+            setPurchasesOpened(true)
+            setView('purchases')
+          }}>ক্রয়</button>
       </nav>
       {logoutError && <p className="error" role="alert">{logoutError}</p>}
       {view === 'reports' && <>
         <div className="workspace-title"><h1>রিপোর্ট</h1></div>
         <ShopReports token={token} onExpired={onExpired} onCustomer={openCustomerReport} />
       </>}
+      {view === 'catalog' && <>
+        <div className="workspace-title"><h1>পণ্য ও সরবরাহকারী</h1></div>
+        <ShopCatalog token={token} onExpired={onExpired} scope={userId + ':' + shop.id} onBusy={setPosting} />
+      </>}
+      {purchasesOpened && <div hidden={view !== 'purchases'}>
+        <div className="workspace-title"><h1>ক্রয় ও পণ্য গ্রহণ</h1></div>
+        <ShopPurchases token={token} scope={userId + ':' + shop.id} onExpired={onExpired} onBusy={setPosting} />
+      </div>}
       <div hidden={view !== 'ledger'}>
         <div className="workspace-title">
           <h1>গ্রাহকের খাতা</h1>
