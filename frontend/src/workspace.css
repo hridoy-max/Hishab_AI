@@ -20,6 +20,8 @@
 .workspace-identity { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem 1rem; min-width: 0; }
 .workspace-shop { display: grid; max-width: 30ch; padding-inline-start: 1rem; border-inline-start: 1px solid var(--border); line-height: 1.4; }
 .workspace-header small { color: var(--muted); }
+.workspace-nav { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .65rem; }
+.workspace-nav [aria-current="page"] { background: var(--tint); border-color: var(--focus); }
 .workspace-title {
   margin: 1.15rem 0;
   padding: clamp(.9rem, 2.6vw, 1.75rem);
@@ -196,6 +198,7 @@
   .workspace-grid { grid-template-columns: minmax(0, 1fr); }
   .workspace[data-detail-open="true"] .workspace-list,
   .workspace[data-detail-open="true"] .workspace-add,
+  .workspace[data-detail-open="true"] .workspace-nav,
   .workspace[data-detail-open="false"] .workspace-detail { display: none; }
   .workspace .workspace-back { display: inline-flex; align-items: center; gap: .4rem; margin-bottom: .45rem; }
   .workspace-header { flex-wrap: nowrap; align-items: center; gap: .5rem; padding: .45rem .65rem; }

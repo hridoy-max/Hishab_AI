@@ -47,14 +47,16 @@ export interface CustomerEntry {
   note: string | null
 }
 
-export async function readCustomerPage<T>(token: string, path: string, cursor: string | null, signal: AbortSignal): Promise<T> {
+export async function readLedgerResource<T>(
+  token: string, path: string, cursor: string | null, signal: AbortSignal, allIntegers = false,
+): Promise<T> {
   const url = new URL(path, location.origin)
   if (cursor) url.searchParams.set('cursor', cursor)
   const response = await request(url.pathname + url.search, {
     headers: { Authorization: 'Bearer ' + token },
     signal,
   })
-  return parseAmounts(await response.text())
+  return parseAmounts(await response.text(), allIntegers)
 }
 
 export async function addCustomer(token: string, customer: NewCustomer, key: string): Promise<Customer> {
@@ -82,11 +84,11 @@ export async function postCustomerEntry(token: string, entry: CustomerEntry, key
   })
 }
 
-export function parseAmounts<T>(json: string): T {
+export function parseAmounts<T>(json: string, allIntegers = false): T {
   return JSON.parse(json, (key: string, value: unknown, context?: { source?: string }) => {
-    if (!['balance_paisa', 'amount_paisa', 'original_amount_paisa', 'before_paisa', 'after_paisa'].includes(key)) return value
+    if (typeof value !== 'number' || (!allIntegers && !key.endsWith('_paisa'))) return value
     if (context?.source && /^-?\d+$/.test(context.source)) return BigInt(context.source)
-    if (typeof value === 'number' && Number.isSafeInteger(value)) return BigInt(value)
+    if (Number.isSafeInteger(value)) return BigInt(value)
     throw new Error('এই ব্রাউজারে টাকার অঙ্কটি নির্ভুলভাবে দেখানো যাচ্ছে না।')
   })
 }

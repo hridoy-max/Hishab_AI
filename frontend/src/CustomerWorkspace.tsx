@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ApiError } from './auth'
 import type { Identity } from './auth'
-import { addCustomer, formatPaisa, normalizeDigits, parsePaisa, readCustomerPage, todayInDhaka } from './customers'
+import { addCustomer, formatPaisa, normalizeDigits, parsePaisa, readLedgerResource, todayInDhaka } from './customers'
 import type { Customer, Entry, LedgerPage, NewCustomer, Page, PostingKind } from './customers'
 import CustomerPosting from './CustomerPosting'
 import EntryCorrection from './EntryCorrection'
 import { correctionStorageKey, readCorrectionDraft } from './corrections'
+import ShopReports from './ShopReports'
 import './workspace.css'
 
 interface Access {
@@ -22,7 +23,7 @@ function usePages<T extends Page<{ id: string }>>({ token, onExpired }: Access, 
 
   useEffect(() => {
     const controller = new AbortController()
-    void readCustomerPage<T>(token, path, query.cursor, controller.signal).then(next => {
+    void readLedgerResource<T>(token, path, query.cursor, controller.signal).then(next => {
       if (controller.signal.aborted) return
       setPage(previous => {
         if (!query.cursor || !previous) return next
@@ -221,6 +222,7 @@ export default function CustomerWorkspace({ token, shop, userId, onExpired, onLo
   const access = { token, onExpired }
   const attempts = useRef(new Map<string, string>())
   const [query, setQuery] = useState('')
+  const [view, setView] = useState<'ledger' | 'reports'>('ledger')
   const [archived, setArchived] = useState(false)
   const [selected, setSelected] = useState<string>()
   const [creating, setCreating] = useState(false)
@@ -234,8 +236,8 @@ export default function CustomerWorkspace({ token, shop, userId, onExpired, onLo
   const searchInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    if (creating || selected) detail.current?.focus()
-  }, [creating, selected, revision])
+    if (view === 'ledger' && (creating || selected)) detail.current?.focus()
+  }, [creating, selected, revision, view])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -316,8 +318,16 @@ export default function CustomerWorkspace({ token, shop, userId, onExpired, onLo
     setRevision(value => value + 1)
   }
 
+  function openCustomerReport(id: string, archivedCustomer: boolean) {
+    setArchived(archivedCustomer)
+    setQuery('')
+    select(id)
+    setRevision(value => value + 1)
+    setView('ledger')
+  }
+
   return (
-    <main className="workspace" data-detail-open={creating || selected !== undefined}>
+    <main className="workspace" data-detail-open={view === 'ledger' && (creating || selected !== undefined)}>
       <header className="workspace-header">
         <div className="workspace-identity">
           <span className="brand" lang="en"><span className="brand-mark" lang="bn" aria-hidden="true">৳</span>HishabAI</span>
@@ -325,76 +335,88 @@ export default function CustomerWorkspace({ token, shop, userId, onExpired, onLo
         </div>
         <button className="secondary" disabled={logoutPending || pending || posting} onClick={onLogout}>{logoutPending ? 'লগআউট হচ্ছে…' : 'লগআউট করুন'}</button>
       </header>
-      <div className="workspace-title">
-        <h1>গ্রাহকের খাতা</h1>
-        <button className="primary workspace-add" disabled={creating || logoutPending || posting} onClick={() => {
-          setCreating(true)
-          setNotice('')
-          setError('')
-          setBusinessDate(todayInDhaka())
-        }}>গ্রাহক যোগ করুন</button>
-      </div>
-      {notice && <p className="notice" role="status">{notice}</p>}
+      <nav className="workspace-nav" aria-label="দোকানের পেজ">
+        <button type="button" className="secondary" aria-current={view === 'ledger' ? 'page' : undefined}
+          disabled={posting || pending || logoutPending} onClick={() => setView('ledger')}>গ্রাহকের খাতা</button>
+        <button type="button" className="secondary" aria-current={view === 'reports' ? 'page' : undefined}
+          disabled={posting || pending || logoutPending} onClick={() => setView('reports')}>রিপোর্ট</button>
+      </nav>
       {logoutError && <p className="error" role="alert">{logoutError}</p>}
-      <div className="workspace-grid">
-        <section className="ledger-panel workspace-list" aria-labelledby="customer-list-title">
-          <h2 id="customer-list-title">গ্রাহক তালিকা</h2>
-          <form key={query} role="search" className="customer-search" onSubmit={event => {
-            event.preventDefault()
-            setQuery(String(new FormData(event.currentTarget).get('query') ?? '').trim())
-          }}>
-            <input ref={searchInput} name="query" type="search" aria-label="গ্রাহকের নাম দিয়ে খুঁজুন"
-              placeholder="নাম দিয়ে খুঁজুন" defaultValue={query} maxLength={100} />
-            <button className="secondary">খুঁজুন</button>
-          </form>
-          <div className="workspace-filters" role="group" aria-label="গ্রাহকের অবস্থা">
-            <button type="button" aria-pressed={!archived} disabled={posting} onClick={() => changeArchiveFilter(false)}>সক্রিয়</button>
-            <button type="button" aria-pressed={archived} disabled={posting} onClick={() => changeArchiveFilter(true)}>আর্কাইভ</button>
+      {view === 'reports' && <>
+        <div className="workspace-title"><h1>রিপোর্ট</h1></div>
+        <ShopReports token={token} onExpired={onExpired} onCustomer={openCustomerReport} />
+      </>}
+      <div hidden={view !== 'ledger'}>
+        <div className="workspace-title">
+          <h1>গ্রাহকের খাতা</h1>
+          <button className="primary workspace-add" disabled={creating || logoutPending || posting} onClick={() => {
+            setCreating(true)
+            setNotice('')
+            setError('')
+            setBusinessDate(todayInDhaka())
+          }}>গ্রাহক যোগ করুন</button>
+        </div>
+        {notice && <p className="notice" role="status">{notice}</p>}
+        <div className="workspace-grid">
+          <section className="ledger-panel workspace-list" aria-labelledby="customer-list-title">
+            <h2 id="customer-list-title">গ্রাহক তালিকা</h2>
+            <form key={query} role="search" className="customer-search" onSubmit={event => {
+              event.preventDefault()
+              setQuery(String(new FormData(event.currentTarget).get('query') ?? '').trim())
+            }}>
+              <input ref={searchInput} name="query" type="search" aria-label="গ্রাহকের নাম দিয়ে খুঁজুন"
+                placeholder="নাম দিয়ে খুঁজুন" defaultValue={query} maxLength={100} />
+              <button className="secondary">খুঁজুন</button>
+            </form>
+            <div className="workspace-filters" role="group" aria-label="গ্রাহকের অবস্থা">
+              <button type="button" aria-pressed={!archived} disabled={posting} onClick={() => changeArchiveFilter(false)}>সক্রিয়</button>
+              <button type="button" aria-pressed={archived} disabled={posting} onClick={() => changeArchiveFilter(true)}>আর্কাইভ</button>
+            </div>
+            {query && <div className="search-context">
+              <span>খোঁজ: {query}</span>
+              <button className="secondary" type="button" onClick={() => {
+                setQuery('')
+                requestAnimationFrame(() => searchInput.current?.focus())
+              }}>খোঁজ মুছুন</button>
+            </div>}
+            <CustomerList key={archived + ':' + query + ':' + revision} access={access}
+              query={query} archived={archived} selected={selected} onSelect={id => { if (!pending && !posting) select(id) }} />
+          </section>
+          <div ref={detail} tabIndex={-1} role="group" className="workspace-detail"
+            aria-label={creating ? 'নতুন গ্রাহক' : 'গ্রাহকের হিসাব'}>
+            {(creating || selected) && <button className="secondary workspace-back" type="button"
+              disabled={pending || posting} onClick={returnToList}>গ্রাহক তালিকায় ফিরুন</button>}
+            {creating ? (
+              <section className="ledger-panel" aria-labelledby="add-customer-title">
+                <h2 id="add-customer-title">নতুন গ্রাহক</h2>
+                {error && <p className="error" role="alert">{error}</p>}
+                <form onSubmit={submit}>
+                  <fieldset disabled={pending || logoutPending} className="customer-fields">
+                    <div><label htmlFor="customer-name">গ্রাহকের নাম</label><input id="customer-name" name="name" required /></div>
+                    <div><label htmlFor="customer-phone">ফোন নম্বর (ঐচ্ছিক)</label><input id="customer-phone" name="phone" type="tel" /></div>
+                    <div>
+                      <label htmlFor="customer-due">শুরুর বাকি (টাকা, ঐচ্ছিক)</label>
+                      <input id="customer-due" name="due" inputMode="decimal" placeholder="০.০০" aria-describedby="opening-date" />
+                      <p className="hint" id="opening-date">বাকি থাকলে ঢাকার তারিখ {normalizeDateDigits(businessDate)}-এ যোগ হবে।</p>
+                    </div>
+                    <div className="ledger-controls">
+                      <button className="primary">{pending ? 'যোগ হচ্ছে…' : 'গ্রাহক সংরক্ষণ করুন'}</button>
+                      <button className="secondary" type="button" onClick={() => {
+                        if (selected) setCreating(false)
+                        else returnToList()
+                      }}>ফিরে যান</button>
+                    </div>
+                  </fieldset>
+                </form>
+              </section>
+            ) : selected ? (
+              <CustomerHistory key={selected + ':' + revision} access={access} id={selected}
+                scope={userId + ':' + shop.id} disabled={logoutPending} onPosting={setPosting} onPosted={posted}
+                onCorrected={corrected} onRefresh={() => setRevision(value => value + 1)} />
+            ) : (
+              <section className="ledger-panel ledger-empty"><p>হিসাব দেখতে তালিকা থেকে একজন গ্রাহক বাছুন।</p></section>
+            )}
           </div>
-          {query && <div className="search-context">
-            <span>খোঁজ: {query}</span>
-            <button className="secondary" type="button" onClick={() => {
-              setQuery('')
-              requestAnimationFrame(() => searchInput.current?.focus())
-            }}>খোঁজ মুছুন</button>
-          </div>}
-          <CustomerList key={archived + ':' + query + ':' + revision} access={access}
-            query={query} archived={archived} selected={selected} onSelect={id => { if (!pending && !posting) select(id) }} />
-        </section>
-        <div ref={detail} tabIndex={-1} role="group" className="workspace-detail"
-          aria-label={creating ? 'নতুন গ্রাহক' : 'গ্রাহকের হিসাব'}>
-          {(creating || selected) && <button className="secondary workspace-back" type="button"
-            disabled={pending || posting} onClick={returnToList}>গ্রাহক তালিকায় ফিরুন</button>}
-          {creating ? (
-            <section className="ledger-panel" aria-labelledby="add-customer-title">
-              <h2 id="add-customer-title">নতুন গ্রাহক</h2>
-              {error && <p className="error" role="alert">{error}</p>}
-              <form onSubmit={submit}>
-                <fieldset disabled={pending || logoutPending} className="customer-fields">
-                  <div><label htmlFor="customer-name">গ্রাহকের নাম</label><input id="customer-name" name="name" required /></div>
-                  <div><label htmlFor="customer-phone">ফোন নম্বর (ঐচ্ছিক)</label><input id="customer-phone" name="phone" type="tel" /></div>
-                  <div>
-                    <label htmlFor="customer-due">শুরুর বাকি (টাকা, ঐচ্ছিক)</label>
-                    <input id="customer-due" name="due" inputMode="decimal" placeholder="০.০০" aria-describedby="opening-date" />
-                    <p className="hint" id="opening-date">বাকি থাকলে ঢাকার তারিখ {normalizeDateDigits(businessDate)}-এ যোগ হবে।</p>
-                  </div>
-                  <div className="ledger-controls">
-                    <button className="primary">{pending ? 'যোগ হচ্ছে…' : 'গ্রাহক সংরক্ষণ করুন'}</button>
-                    <button className="secondary" type="button" onClick={() => {
-                      if (selected) setCreating(false)
-                      else returnToList()
-                    }}>ফিরে যান</button>
-                  </div>
-                </fieldset>
-              </form>
-            </section>
-          ) : selected ? (
-            <CustomerHistory key={selected + ':' + revision} access={access} id={selected}
-              scope={userId + ':' + shop.id} disabled={logoutPending} onPosting={setPosting} onPosted={posted}
-              onCorrected={corrected} onRefresh={() => setRevision(value => value + 1)} />
-          ) : (
-            <section className="ledger-panel ledger-empty"><p>হিসাব দেখতে তালিকা থেকে একজন গ্রাহক বাছুন।</p></section>
-          )}
         </div>
       </div>
     </main>
