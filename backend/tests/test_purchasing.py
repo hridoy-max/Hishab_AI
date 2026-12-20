@@ -117,6 +117,89 @@ def ledger_report(app, token, supplier_id, **params):
     return call(app, token, f"/suppliers/{supplier_id}/ledger", params=params)
 
 
+@pytest.mark.contract
+def test_purchase_reads_paginate_and_isolate_shop(ledger_app):
+    app, (token, other), _ = ledger_app
+    supplier_id = supplier(app, token)
+    product_id = create_product(app, token).json()["id"]
+    purchases = [order(app, token, supplier_id, product_id) for _ in range(2)]
+    first = call(app, token, "/purchases", params={"limit": 1}).json()
+    second = call(
+        app, token, "/purchases", params={"limit": 1, "cursor": first["next_cursor"]}
+    ).json()
+    assert {first["items"][0]["id"], second["items"][0]["id"]} == {item["id"] for item in purchases}
+    assert first["items"][0]["supplier_name"] == "Synthetic wholesaler"
+    assert second["next_cursor"] is None
+    assert call(app, other, "/purchases").json()["items"] == []
+    assert (
+        call(app, other, "/purchases", params={"cursor": first["next_cursor"]}).status_code == 400
+    )
+    assert call(app, other, f"/purchases/{purchases[0]['id']}").status_code == 404
+    assert call(app, "invalid", "/purchases").status_code == 401
+
+
+@pytest.mark.integration
+def test_purchase_detail_restores_remaining_receipts_and_open_review_leaves(ledger_app):
+    app, (token, _), _ = ledger_app
+    supplier_id = supplier(app, token)
+    product = create_product(app, token).json()
+    purchase = order(app, token, supplier_id, product["id"])
+    path = f"/purchases/{purchase['id']}"
+    first = receive(
+        app,
+        token,
+        purchase,
+        [
+            received(purchase),
+            received(purchase, line="2", cost=None),
+            received(purchase, line="3", cost=None),
+        ],
+    ).json()
+    reviews = first["pending_lines"]
+    updated = receive(
+        app,
+        token,
+        purchase,
+        [received(purchase, line="2", cost=0, review_id=reviews[0]["review_id"])],
+        version=first["order"]["version"],
+    ).json()
+    second = receive(
+        app,
+        token,
+        purchase,
+        [
+            received(purchase, line="3", cost=None, review_id=reviews[1]["review_id"]),
+            received(purchase, line="4", cost=None),
+        ],
+        version=updated["order"]["version"],
+    ).json()
+    detail = call(app, token, path, params={"review_limit": 1}).json()
+    next_page = call(
+        app, token, path, params={"review_cursor": detail["next_review_cursor"]}
+    ).json()
+    assert detail["version"] == second["order"]["version"]
+    assert detail["status"] == "partially_received"
+    assert detail["items"][0]["remaining_base_quantity"] == "24"
+    assert detail["product_names"] == {product["id"]: product["name"]}
+    assert detail["latest_receipt"]["receipt_id"] == second["receipt_id"]
+    assert detail["latest_receipt"]["posted_line_count"] == 0
+    pending = detail["pending_reviews"] + next_page["pending_reviews"]
+    assert {item["review_id"] for item in pending} == {
+        item["review_id"] for item in second["pending_lines"]
+    }
+    assert all(item["invoice_ref"] == "INV-001" for item in pending)
+    other_order = order(app, token, supplier_id, product["id"])
+    assert (
+        call(
+            app,
+            token,
+            f"/purchases/{other_order['id']}",
+            params={"review_cursor": detail["next_review_cursor"]},
+        ).status_code
+        == 400
+    )
+
+
 @pytest.mark.integration
 def test_mixed_receiving_keeps_pending_stock_out_and_preserves_historical_conversion(
     ledger_app, migrated_engine

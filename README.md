@@ -120,7 +120,7 @@ From `backend/`:
 .\.venv\Scripts\python.exe -m ruff format --check .
 ```
 
-`--mailpit` runs the localhost SMTP/API integration test and requires Mailpit on ports 1025/8025. Without it, pytest skips that integration case. Use a disposable directory for `--basetemp`. The latest full run with Mailpit passed **194 tests with zero skips**, with successful HTTP responses across all 71 OpenAPI operations.
+`--mailpit` runs the localhost SMTP/API integration test and requires Mailpit on ports 1025/8025. Without it, pytest skips that integration case. Use a disposable directory for `--basetemp`. The purchase-order read checkpoint passed **196 tests with zero skips** in the main worktree. The local API exposes 73 OpenAPI operations.
 
 Password hashes use Argon2id; opaque session and verification tokens are generated with 256 bits of randomness. Only digests are stored in application tables. Session expiry/revocation and ownership checks reuse the foundation. Email comparison uses normalized ASCII/IDNA addresses lowercased consistently, without stripping dots or plus tags. Rate limits persist in SQLite across processes and restarts: per 15 minutes, signup+resend allow 3 per email, 20 per peer, 100 global; login allows 10 per email, 50 per peer, 300 global; verification allows 10 per token, 50 per peer, 300 global. Successful and failed attempts consume limits. Production SMTP and PostgreSQL verification remain pending.
 
@@ -179,6 +179,8 @@ Apply migration `0008_purchasing_receiving`. Each POST below requires the owner'
 1. Send `POST /api/v1/purchases` with the supplier ID and order items. Each item uses the current product `unit_version`, the chosen unit, and a decimal-string quantity in that unit. Save the returned order line IDs and version.
 2. Send `POST /api/v1/purchases/{order_id}/receive` with the expected version, current Dhaka business date, invoice reference and matched invoice lines. Supply the confirmed net line costs and the invoice and line confirmation flags described in the build spec. If a line stays pending, submit the corrected evidence with its returned `review_id` and the latest order version. For an uncertain result, replay the original request with its original key.
 3. Send `POST /api/v1/supplier-payments` with the actual payment amount in paisa, payment method and allocations to the supplier's receipt IDs. `GET /api/v1/suppliers/{supplier_id}/ledger` shows receipt and payment history and the current payable.
+
+Use `GET /api/v1/purchases` to reopen saved orders, with the returned `next_cursor` for the next page. `GET /api/v1/purchases/{order_id}` returns the current version, remaining quantities, product and supplier names, latest receipt summary and unresolved review lines. Use `next_review_cursor` as `review_cursor` to retrieve more reviews. Only the owner of the shop can read its purchase orders.
 
 ## Itemized sales and settlement
 

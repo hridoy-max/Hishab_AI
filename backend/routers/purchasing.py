@@ -5,11 +5,26 @@ from uuid import UUID
 from auth.auth import current_identity
 from fastapi import APIRouter, Depends
 from ledger import datetime_at, receipted_post
-from purchasing import create_order, pay_supplier, receive_order, supplier_ledger
+from purchasing import (
+    create_order,
+    get_order,
+    get_supplier,
+    latest_order_receipt,
+    open_order_reviews,
+    order_product_names,
+    order_view,
+    pay_supplier,
+    receive_order,
+    summarize_orders,
+    supplier_ledger,
+)
 from returns import return_to_supplier
 from schemas import (
     ErrorEnvelope,
+    Page,
+    PurchaseOrderDetail,
     PurchaseOrderRequest,
+    PurchaseOrderSummary,
     PurchaseOrderView,
     PurchaseReceiptView,
     PurchaseReceiveRequest,
@@ -19,6 +34,8 @@ from schemas import (
     SupplierReturnReceipt,
     SupplierReturnRequest,
 )
+from sqlalchemy import select, tuple_
+from table import PurchaseOrder, Supplier
 
 from routers.ledger import (
     REPLAY_HEADER,
@@ -40,6 +57,62 @@ router = APIRouter(
         for code in (400, 401, 403, 404, 409, 413, 415, 422, 500, 503)
     },
 )
+
+
+@router.get("/purchases", response_model=Page[PurchaseOrderSummary])
+def list_orders(ledger: LedgerRequestDep, cursor: Cursor = None, limit: Limit = 25):
+    with ledger.scope() as (db, shop_id, now_us):
+        scope = (shop_id, "purchase_orders")
+        query = (
+            select(PurchaseOrder, Supplier.name)
+            .join(
+                Supplier,
+                (Supplier.shop_id == PurchaseOrder.shop_id)
+                & (Supplier.id == PurchaseOrder.supplier_id),
+            )
+            .where(PurchaseOrder.shop_id == shop_id)
+            .order_by(PurchaseOrder.created_at_us.desc(), PurchaseOrder.id.desc())
+            .limit(limit + 1)
+        )
+        if cursor is not None:
+            created_at, order_id = cursor_position(cursor, scope).split(":", 1)
+            query = query.where(
+                tuple_(PurchaseOrder.created_at_us, PurchaseOrder.id)
+                < (int(created_at), UUID(order_id))
+            )
+        rows = [(order, name) for order, name in db.execute(query)]
+        next_cursor = None
+        if len(rows) > limit:
+            last, _ = rows[limit - 1]
+            next_cursor = signed_cursor(f"{last.created_at_us}:{last.id}", scope)
+        return Page[PurchaseOrderSummary](
+            items=summarize_orders(db, shop_id, rows[:limit]),
+            next_cursor=next_cursor,
+            as_of=datetime_at(now_us),
+        )
+
+
+@router.get("/purchases/{order_id}", response_model=PurchaseOrderDetail)
+def read_order(
+    order_id: UUID, ledger: LedgerRequestDep, review_cursor: Cursor = None, review_limit: Limit = 25
+):
+    with ledger.scope() as (db, shop_id, now_us):
+        order = get_order(db, shop_id, order_id)
+        view = order_view(db, order)
+        scope = (shop_id, "purchase_reviews", order_id)
+        after = UUID(cursor_position(review_cursor, scope)) if review_cursor is not None else None
+        reviews = open_order_reviews(db, order, after, review_limit + 1)
+        return PurchaseOrderDetail(
+            **view.model_dump(),
+            supplier_name=get_supplier(db, shop_id, order.supplier_id).name,
+            product_names=order_product_names(db, view, shop_id),
+            pending_reviews=reviews[:review_limit],
+            next_review_cursor=signed_cursor(str(reviews[review_limit - 1].review_id), scope)
+            if len(reviews) > review_limit
+            else None,
+            latest_receipt=latest_order_receipt(db, order),
+            as_of=datetime_at(now_us),
+        )
 
 
 @router.post(

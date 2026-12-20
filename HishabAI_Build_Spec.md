@@ -431,6 +431,8 @@ SQLite reserves the writer and rechecks the bearer before accessing the owner's 
 | `POST /products` | Add product and units | name,base_unit,precision,units,sku?,barcode?,selling_price_paisa? | 201 Product | Create master and positive confirmed conversions | Reject duplicate shop SKU and fractional pieces |
 | `GET /suppliers` | Browse suppliers | q,cursor,limit | 200 Page<Supplier> | Scoped supplier search | Same name distinct IDs |
 | `POST /suppliers` | Create supplier | name,label?,phone?,terms?,lead_time_days? | 201 Supplier | Create supplier master | Invalid phone rejected |
+| `GET /purchases` | List purchase orders | signed cursor, limit | 200 page of summaries | Newest first, shop-isolated | Read-only |
+| `GET /purchases/{id}` | View current order | signed review cursor, review limit | 200 order detail | Current version and quantities, names, latest receipt summary, unresolved review leaves | Read-only |
 | `POST /purchases` | Create purchase order | supplier_id,items,expected_receipt_date? | 201 PurchaseOrder | Create header and lines with expected quantities and cost | Order changes neither stock nor payable |
 | `POST /purchases/{id}/receive` | Receive against order | items,invoice_ref,expected_version,expected_business_date | 201 ReceiptResult | Post verified received lines, payable and cost in one group; unmatched items pending review | Partial receipt exactly once |
 | `POST /supplier-payments` | Settle supplier payable | supplier_id,amount_paisa,method,allocations,expected_business_date | 201 GroupReceipt | Post payment, money movement and allocation | Excess payment blocked; no expense duplication |

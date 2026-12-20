@@ -861,6 +861,37 @@ class PurchaseReceiptView(BaseModel):
     supplier_payable_paisa: int
 
 
+class PurchaseOrderSummary(BaseModel):
+    id: UUID
+    supplier_id: UUID
+    supplier_name: str
+    expected_receipt_date: date | None
+    created_at: datetime
+    version: int
+    status: Literal["open", "partially_received", "received"]
+
+
+class OpenReceivingReview(PendingReceiptLine):
+    invoice_ref: str | None
+
+
+class LatestPurchaseReceipt(BaseModel):
+    receipt_id: UUID
+    invoice_ref: str | None
+    business_date: date
+    posted_line_count: int
+    receipt_cost_paisa: int
+
+
+class PurchaseOrderDetail(PurchaseOrderView):
+    supplier_name: str
+    product_names: dict[UUID, str]
+    pending_reviews: list[OpenReceivingReview]
+    next_review_cursor: str | None
+    latest_receipt: LatestPurchaseReceipt | None
+    as_of: datetime
+
+
 class SupplierAllocationInput(LedgerInput):
     receipt_id: UUID
     amount_paisa: PaymentAmount

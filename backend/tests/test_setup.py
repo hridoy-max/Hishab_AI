@@ -103,6 +103,7 @@ def test_openapi_startup_lists_only_implemented_routes(db_engine):
                 "/api/v1/products/{product_id}/reorder-settings",
                 "/api/v1/suppliers",
                 "/api/v1/purchases",
+                "/api/v1/purchases/{order_id}",
                 "/api/v1/purchases/{order_id}/receive",
                 "/api/v1/supplier-payments",
                 "/api/v1/suppliers/{supplier_id}/ledger",

@@ -182,6 +182,7 @@ def test_health_openapi_contract_and_business_routes_remain_absent(health_app):
         "/api/v1/products/{product_id}/reorder-settings",
         "/api/v1/suppliers",
         "/api/v1/purchases",
+        "/api/v1/purchases/{order_id}",
         "/api/v1/purchases/{order_id}/receive",
         "/api/v1/supplier-payments",
         "/api/v1/suppliers/{supplier_id}/ledger",

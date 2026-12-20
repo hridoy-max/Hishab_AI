@@ -1,5 +1,7 @@
 """Purchase order, receiving and supplier settlement business rules."""
 
+from collections import defaultdict
+from typing import Literal
 from uuid import UUID
 
 from catalog import get_product, product_view
@@ -20,9 +22,12 @@ from ledger import (
 )
 from schemas import (
     MAX_BALANCE_PAISA,
+    LatestPurchaseReceipt,
+    OpenReceivingReview,
     PendingReceiptLine,
     PurchaseLineView,
     PurchaseOrderRequest,
+    PurchaseOrderSummary,
     PurchaseOrderView,
     PurchaseReceiptView,
     PurchaseReceiveRequest,
@@ -33,9 +38,10 @@ from schemas import (
     SupplierPaymentRequest,
 )
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 from table import (
     InventoryMovement,
+    Product,
     ProductUnitVersion,
     PurchaseInvoice,
     PurchaseOrder,
@@ -90,20 +96,24 @@ def order_quantities(db: Session, order: PurchaseOrder) -> list[tuple[PurchaseOr
     ]
 
 
+def order_status(
+    quantities: list[tuple[PurchaseOrderLine, int]],
+) -> Literal["open", "partially_received", "received"]:
+    if all(received == line.base_quantity_milli for line, received in quantities):
+        return "received"
+    if any(received for _, received in quantities):
+        return "partially_received"
+    return "open"
+
+
 def order_view(db: Session, order: PurchaseOrder) -> PurchaseOrderView:
     quantities = order_quantities(db, order)
-    if all(received == line.base_quantity_milli for line, received in quantities):
-        status = "received"
-    elif any(received for _, received in quantities):
-        status = "partially_received"
-    else:
-        status = "open"
     return PurchaseOrderView(
         id=order.id,
         supplier_id=order.supplier_id,
         expected_receipt_date=order.expected_receipt_date,
         version=order.version,
-        status=status,
+        status=order_status(quantities),
         items=[
             PurchaseLineView(
                 id=line.id,
@@ -117,6 +127,107 @@ def order_view(db: Session, order: PurchaseOrder) -> PurchaseOrderView:
             )
             for line, received in quantities
         ],
+    )
+
+
+def summarize_orders(
+    db: Session, shop_id: UUID, rows: list[tuple[PurchaseOrder, str]]
+) -> list[PurchaseOrderSummary]:
+    lines = defaultdict(list)
+    for line, received in db.execute(
+        select(PurchaseOrderLine, received_order_line_quantity()).where(
+            PurchaseOrderLine.shop_id == shop_id,
+            PurchaseOrderLine.order_id.in_(order.id for order, _ in rows),
+        )
+    ):
+        lines[line.order_id].append((line, received))
+    return [
+        PurchaseOrderSummary(
+            id=order.id,
+            supplier_id=order.supplier_id,
+            supplier_name=name,
+            expected_receipt_date=order.expected_receipt_date,
+            created_at=datetime_at(order.created_at_us),
+            version=order.version,
+            status=order_status(lines[order.id]),
+        )
+        for order, name in rows
+    ]
+
+
+def order_product_names(db: Session, order: PurchaseOrderView, shop_id: UUID) -> dict[UUID, str]:
+    return {
+        product_id: name
+        for product_id, name in db.execute(
+            select(Product.id, Product.name).where(
+                Product.shop_id == shop_id, Product.id.in_(line.product_id for line in order.items)
+            )
+        )
+    }
+
+
+def open_order_reviews(
+    db: Session, order: PurchaseOrder, after: UUID | None, limit: int
+) -> list[OpenReceivingReview]:
+    successor = aliased(ReceivingReview)
+    query = (
+        select(ReceivingReview, PurchaseReceipt.invoice_ref)
+        .join(
+            PurchaseReceipt,
+            (PurchaseReceipt.shop_id == ReceivingReview.shop_id)
+            & (PurchaseReceipt.order_id == ReceivingReview.order_id)
+            & (PurchaseReceipt.id == ReceivingReview.receipt_id),
+        )
+        .where(
+            ReceivingReview.shop_id == order.shop_id,
+            ReceivingReview.order_id == order.id,
+            ReceivingReview.accepted.is_(False),
+            ~select(successor.id)
+            .where(
+                successor.shop_id == ReceivingReview.shop_id,
+                successor.order_id == ReceivingReview.order_id,
+                successor.previous_id == ReceivingReview.id,
+            )
+            .exists(),
+        )
+        .order_by(ReceivingReview.id)
+        .limit(limit)
+    )
+    if after is not None:
+        query = query.where(ReceivingReview.id > after)
+    return [
+        OpenReceivingReview(
+            review_id=review.id,
+            reason=review.reason,
+            candidate=ReceivedItemRequest.model_validate(review.candidate),
+            invoice_ref=invoice_ref,
+        )
+        for review, invoice_ref in db.execute(query)
+    ]
+
+
+def latest_order_receipt(db: Session, order: PurchaseOrder) -> LatestPurchaseReceipt | None:
+    receipt = db.scalar(
+        select(PurchaseReceipt)
+        .where(PurchaseReceipt.shop_id == order.shop_id, PurchaseReceipt.order_id == order.id)
+        .order_by(PurchaseReceipt.occurred_at_us.desc())
+        .limit(1)
+    )
+    if receipt is None:
+        return None
+    count, cost = db.execute(
+        select(func.count(), func.coalesce(func.sum(InventoryMovement.cost_paisa), 0)).where(
+            InventoryMovement.shop_id == order.shop_id,
+            InventoryMovement.order_id == order.id,
+            InventoryMovement.receipt_id == receipt.id,
+        )
+    ).one()
+    return LatestPurchaseReceipt(
+        receipt_id=receipt.id,
+        invoice_ref=receipt.invoice_ref,
+        business_date=receipt.business_date,
+        posted_line_count=count,
+        receipt_cost_paisa=cost,
     )
 
 
