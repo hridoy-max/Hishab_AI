@@ -6,6 +6,7 @@ import { ProductForm, SupplierForm } from './CatalogForms'
 import { formatPaisa } from './customers'
 import type { Page } from './customers'
 import { message, useLedgerPages } from './useLedgerPages'
+import SupplierLedger from './SupplierLedger'
 import './catalog.css'
 
 type RecordView = Product | Supplier
@@ -128,6 +129,7 @@ export default function ShopCatalog({ token, onExpired, scope, onBusy }: Access 
   const [creating, setCreating] = useState(false)
   const [loading, setLoading] = useState(false)
   const [pending, setPending] = useState(false)
+  const [paying, setPaying] = useState(false)
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -243,7 +245,7 @@ export default function ShopCatalog({ token, onExpired, scope, onBusy }: Access 
     <div className="catalog">
       <div className="catalog-tabs" aria-label="ক্যাটালগের ধরন" role="group">
         {(['products', 'suppliers'] as const).map(section => <button key={section} type="button"
-          className="secondary" aria-pressed={kind === section} disabled={pending}
+          className="secondary" aria-pressed={kind === section} disabled={pending || paying}
           onClick={() => selectKind(section)}>{labels[section]}</button>)}
       </div>
       {notice && <p className="notice" role="status">{notice}</p>}
@@ -251,7 +253,7 @@ export default function ShopCatalog({ token, onExpired, scope, onBusy }: Access 
         <section className="ledger-panel catalog-list" aria-labelledby="catalog-list-title">
           <div className="catalog-heading">
             <h2 id="catalog-list-title">{labels[kind]} তালিকা</h2>
-            <button type="button" className="primary" disabled={pending || creating} onClick={() => {
+            <button type="button" className="primary" disabled={pending || paying || creating} onClick={() => {
               resetSelection()
               setCreating(true)
             }}>{labels[kind]} যোগ করুন</button>
@@ -269,10 +271,10 @@ export default function ShopCatalog({ token, onExpired, scope, onBusy }: Access 
             <button type="button" aria-pressed={archived} disabled={pending} onClick={() => setArchived(true)}>আর্কাইভ</button>
           </div>}
           <CatalogList key={[kind, query, archived, revision].join(':')} access={access} kind={kind} query={query}
-            archived={archived} selected={selected} disabled={pending} onSelect={open} />
+            archived={archived} selected={selected} disabled={pending || paying} onSelect={open} />
         </section>
         <div className="catalog-detail" ref={detail} tabIndex={-1} role="group" aria-label={labels[kind] + ' বিস্তারিত'}>
-          {showingDetail && <button type="button" className="secondary catalog-back" disabled={pending} onClick={back}>তালিকায় ফিরুন</button>}
+          {showingDetail && <button type="button" className="secondary catalog-back" disabled={pending || paying} onClick={back}>তালিকায় ফিরুন</button>}
           <section className="ledger-panel">
             {error && <p role="alert" className="error">{error}</p>}
             {loading && <p role="status">সর্বশেষ তথ্য লোড হচ্ছে…</p>}
@@ -288,6 +290,11 @@ export default function ShopCatalog({ token, onExpired, scope, onBusy }: Access 
               onSave={fields => void save(() => createSupplier(token, scope, fields))} />}
             {record && !creating && !editing && <RecordDetails record={record} disabled={loading || needsRefresh}
               onEdit={() => { setEditing(true); setError('') }} />}
+            {record && !isProduct(record) && !creating && !editing && <SupplierLedger key={record.id}
+              token={token} scope={scope} supplierId={record.id} onExpired={onExpired} onBusy={busy => {
+                setPaying(busy)
+                onBusy(busy)
+              }} />}
             {!showingDetail && <p className="ledger-empty">বিস্তারিত দেখতে তালিকা থেকে একটি রেকর্ড বাছুন।</p>}
           </section>
         </div>

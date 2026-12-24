@@ -1,0 +1,6 @@
+.supplier-ledger { margin-top: 1rem; padding-top: .85rem; border-top: 1px solid var(--border); }
+.supplier-ledger h4 { margin: .75rem 0 .35rem; }
+.supplier-payment { margin-top: .65rem; padding: .7rem; border: 1px solid var(--border); border-radius: .65rem; }
+.supplier-payment select { width: 100%; min-height: 2.75rem; font: inherit; padding: .4rem; border: 1px solid var(--border); border-radius: .6rem; }
+.supplier-allocation { display: grid; grid-template-columns: minmax(0, 1fr) minmax(6rem, .55fr); align-items: center; gap: .5rem; }
+.supplier-allocation small { display: block; color: var(--muted); }

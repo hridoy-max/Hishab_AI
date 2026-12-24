@@ -27,11 +27,11 @@ function PickerResults<T extends { id: string; name: string }>({ access, path, o
   )
 }
 
-function Picker<T extends { id: string; name: string }>({ access, kind, onPick, disabled }: {
-  access: Access; kind: 'suppliers' | 'products'; onPick: (item: T) => void; disabled: boolean
+export function Picker<T extends { id: string; name: string }>({ access, kind, onPick, disabled, archived = false }: {
+  access: Access; kind: 'suppliers' | 'products' | 'customers'; onPick: (item: T) => void; disabled: boolean; archived?: boolean
 }) {
   const [query, setQuery] = useState('')
-  const label = kind === 'suppliers' ? 'সরবরাহকারী' : 'পণ্য'
+  const label = { suppliers: 'সরবরাহকারী', products: 'পণ্য', customers: 'গ্রাহক' }[kind]
   return (
     <section className="purchase-picker" aria-label={label + ' বাছাই'}>
       <form role="search" className="customer-search" onSubmit={event => {
@@ -42,7 +42,8 @@ function Picker<T extends { id: string; name: string }>({ access, kind, onPick, 
           placeholder={kind === 'suppliers' ? 'সরবরাহকারীর নাম' : 'পণ্যের নাম, SKU বা বারকোড'} maxLength={100} />
         <button className="secondary" disabled={disabled}>খুঁজুন</button>
       </form>
-      <PickerResults<T> key={query} access={access} path={'/' + kind + '?limit=8&q=' + encodeURIComponent(query)}
+      <PickerResults<T> key={query + ':' + archived} access={access}
+        path={'/' + kind + '?limit=8&q=' + encodeURIComponent(query) + (archived ? '&archived=true' : '')}
         disabled={disabled} onPick={onPick} />
     </section>
   )

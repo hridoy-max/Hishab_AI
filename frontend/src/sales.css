@@ -1,0 +1,5 @@
+.sales-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.sales-fields select { width: 100%; min-height: 2.75rem; font: inherit; }
+.sales-change { padding: .75rem; margin-block: .75rem; border: 1px solid var(--border); border-radius: .65rem; }
+.sales-id { overflow-wrap: anywhere; }
+@media (max-width: 760px) { .sales-fields { grid-template-columns: minmax(0, 1fr); } }

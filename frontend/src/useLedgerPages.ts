@@ -5,7 +5,14 @@ import type { Page } from './customers'
 
 interface Access { token: string; onExpired: () => void }
 
-export function useLedgerPages<T extends Page<{ id: string }>>({ token, onExpired }: Access, path: string) {
+type PageItem = { id: string } | { product_id: string } | { line_id: string }
+
+function itemId(item: PageItem) {
+  if ('id' in item) return item.id
+  return 'line_id' in item ? item.line_id : item.product_id
+}
+
+export function useLedgerPages<T extends Page<PageItem>>({ token, onExpired }: Access, path: string) {
   const [page, setPage] = useState<T>()
   const [query, setQuery] = useState<{ cursor: string | null }>({ cursor: null })
   const [pending, setPending] = useState(true)
@@ -17,8 +24,8 @@ export function useLedgerPages<T extends Page<{ id: string }>>({ token, onExpire
       if (controller.signal.aborted) return
       setPage(previous => {
         if (!query.cursor || !previous) return next
-        const seen = new Set(previous.items.map(item => item.id))
-        return { ...next, items: [...previous.items, ...next.items.filter(item => !seen.has(item.id))] }
+        const seen = new Set(previous.items.map(itemId))
+        return { ...next, items: [...previous.items, ...next.items.filter(item => !seen.has(itemId(item)))] }
       })
     }).catch(failure => {
       if (controller.signal.aborted) return

@@ -10,6 +10,8 @@ import { correctionStorageKey, readCorrectionDraft } from './corrections'
 import ShopReports from './ShopReports'
 import ShopCatalog from './ShopCatalog'
 import ShopPurchases from './ShopPurchases'
+import ShopSales from './ShopSales'
+import ShopInventory from './ShopInventory'
 import { message, useLedgerPages } from './useLedgerPages'
 import './workspace.css'
 
@@ -187,7 +189,7 @@ export default function CustomerWorkspace({ token, shop, userId, onExpired, onLo
   const access = { token, onExpired }
   const attempts = useRef(new Map<string, string>())
   const [query, setQuery] = useState('')
-  const [view, setView] = useState<'ledger' | 'reports' | 'catalog' | 'purchases'>('ledger')
+  const [view, setView] = useState<'ledger' | 'reports' | 'catalog' | 'purchases' | 'sales' | 'inventory'>('ledger')
   const [purchasesOpened, setPurchasesOpened] = useState(false)
   const [archived, setArchived] = useState(false)
   const [selected, setSelected] = useState<string>()
@@ -313,6 +315,10 @@ export default function CustomerWorkspace({ token, shop, userId, onExpired, onLo
             setPurchasesOpened(true)
             setView('purchases')
           }}>ক্রয়</button>
+        <button type="button" className="secondary" aria-current={view === 'sales' ? 'page' : undefined}
+          disabled={posting || pending || logoutPending} onClick={() => setView('sales')}>বিক্রি</button>
+        <button type="button" className="secondary" aria-current={view === 'inventory' ? 'page' : undefined}
+          disabled={posting || pending || logoutPending} onClick={() => setView('inventory')}>মজুত</button>
       </nav>
       {logoutError && <p className="error" role="alert">{logoutError}</p>}
       {view === 'reports' && <>
@@ -327,6 +333,14 @@ export default function CustomerWorkspace({ token, shop, userId, onExpired, onLo
         <div className="workspace-title"><h1>ক্রয় ও পণ্য গ্রহণ</h1></div>
         <ShopPurchases token={token} scope={userId + ':' + shop.id} onExpired={onExpired} onBusy={setPosting} />
       </div>}
+      {view === 'sales' && <>
+        <div className="workspace-title"><h1>বিক্রি</h1></div>
+        <ShopSales token={token} scope={userId + ':' + shop.id} onExpired={onExpired} onBusy={setPosting} />
+      </>}
+      {view === 'inventory' && <>
+        <div className="workspace-title"><h1>মজুত</h1></div>
+        <ShopInventory token={token} scope={userId + ':' + shop.id} onBusy={setPosting} onExpired={onExpired} />
+      </>}
       <div hidden={view !== 'ledger'}>
         <div className="workspace-title">
           <h1>গ্রাহকের খাতা</h1>

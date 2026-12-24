@@ -1,0 +1,4 @@
+.stock-form { margin-block: .75rem; padding: .65rem; border: 1px solid var(--border); border-radius: .65rem; }
+.stock-form select { width: 100%; min-height: 2.75rem; font: inherit; margin-top: .2rem; }
+.stock-form small { display: block; color: var(--muted); }
+.supplier-return-panel { margin-block: .7rem; padding: .65rem; border: 1px solid var(--border); border-radius: .65rem; }
