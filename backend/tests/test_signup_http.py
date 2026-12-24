@@ -4,7 +4,7 @@ import asyncio
 
 import httpx
 import pytest
-from auth.auth import utc_now_us
+from auth.auth import hash_password, utc_now_us
 from auth.delivery import DeliveryUnavailable
 from auth.http import MAX_AUTH_BODY_BYTES
 from config import Settings
@@ -15,7 +15,7 @@ from table import PendingSignup, User
 
 NOW = 1_800_000_000_000_000
 EMAIL = "synthetic.signup@example.com"
-PASSWORD = "synthetic password for http"
+PASSWORD = "A1!b2#"
 PAYLOAD = {"email": EMAIL, "password": PASSWORD}
 
 
@@ -95,7 +95,7 @@ def test_case_insensitive_login_and_duplicate_signup_preserve_account(signup_app
     with Session(migrated_engine) as db:
         original_hash = db.scalar(select(User.password_hash))
     result = request(
-        application, "/api/v1/auth/signup", json={**PAYLOAD, "password": "different password value"}
+        application, "/api/v1/auth/signup", json={**PAYLOAD, "password": "C3$d4%"}
     )
     assert result.status_code == 202
     assert len(delivery.messages) == 1
@@ -157,6 +157,7 @@ def test_signup_limit_is_uniform_for_existing_and_new_email(signup_app):
     "payload",
     [
         {"email": EMAIL, "password": "short"},
+        {**PAYLOAD, "password": "A1!b2#c3$"},
         {**PAYLOAD, "owner_id": "forged"},
         {**PAYLOAD, "email_verified": True},
         {**PAYLOAD, "password": 12345},
@@ -281,7 +282,26 @@ def test_public_openapi_schemas_and_security(signup_app):
             ].endswith("/ErrorEnvelope")
     password = schema["components"]["schemas"]["CredentialsRequest"]["properties"]["password"]
     assert password["format"] == "password" and password["writeOnly"]
+    assert (password["minLength"], password["maxLength"]) == (6, 128)
+    signup = schema["components"]["schemas"]["SignupRequest"]["properties"]["password"]
+    assert (signup["minLength"], signup["maxLength"]) == (6, 8)
+    reset = schema["components"]["schemas"]["ResetPasswordRequest"]["properties"]["new_password"]
+    assert (reset["minLength"], reset["maxLength"]) == (6, 8)
     assert schema["paths"]["/api/v1/me"]["get"]["security"]
+
+
+def test_login_accepts_a_password_from_the_previous_policy(signup_app, migrated_engine):
+    application, delivery = signup_app
+    activate(application, delivery)
+    previous_password = "synthetic legacy password"
+    with Session(migrated_engine) as db, db.begin():
+        db.execute(
+            update(User).where(User.email == EMAIL).values(password_hash=hash_password(previous_password))
+        )
+    response = request(
+        application, "/api/v1/auth/login", json={**PAYLOAD, "password": previous_password}
+    )
+    assert response.status_code == 200
 
 
 def test_resend_rotates_token_without_changing_password(signup_app, migrated_engine):

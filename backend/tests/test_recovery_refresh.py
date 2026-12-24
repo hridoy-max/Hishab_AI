@@ -14,7 +14,7 @@ from tests.test_signup_http import EMAIL, NOW, PAYLOAD, activate, request
 pytest_plugins = ["tests.test_signup_http"]
 
 AUTH = "/api/v1/auth"
-NEW_PASSWORD = "replacement synthetic password"
+NEW_PASSWORD = "A1!🚀b2#z"
 
 
 def login(application, payload=PAYLOAD):
@@ -63,6 +63,13 @@ def test_recovery_rotates_proof_and_revokes_every_device(signup_app):
     assert reset(application, old_token).status_code == 400
     page = request(application, "/auth/reset-password", "GET")
     assert page.status_code == 200 and page.headers["referrer-policy"] == "no-referrer"
+    assert "length < 6 || length > 8" in page.text
+    for invalid in ("short", "A1!b2#c3$"):
+        rejected = request(
+            application, AUTH + "/reset-password",
+            json={"reset_token": current_token, "new_password": invalid},
+        )
+        assert rejected.status_code == 422
     assert reset(application, current_token).status_code == 204
     assert reset(application, current_token).json()["error"]["code"] == "RESET_INVALID"
     for credentials in (first, second):

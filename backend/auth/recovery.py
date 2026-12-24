@@ -9,7 +9,7 @@ from table import AuthSession, PasswordReset, User
 
 from auth.auth import (
     AuthenticationError,
-    hash_password,
+    hash_new_password,
     sql_revocation_time,
     token_digest,
     user_can_authenticate,
@@ -62,7 +62,7 @@ def reset_password(db: Session, token: str, password: str, now_us: int) -> None:
     try:
         eligible_reset()
         db.rollback()
-        password_hash = hash_password(password)
+        password_hash = hash_new_password(password)
         db.execute(text("BEGIN IMMEDIATE"))
         pending = eligible_reset()
         user = db.get(User, pending.user_id)

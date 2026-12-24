@@ -18,6 +18,7 @@ from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pwdlib import PasswordHash
 from pwdlib.exceptions import HashVerificationError, UnknownHashError
+from schemas import LOGIN_PASSWORD_MAX_LENGTH, NEW_PASSWORD_MAX_LENGTH, NEW_PASSWORD_MIN_LENGTH
 from sqlalchemy import case, delete, select, text, update
 from sqlalchemy.orm import Session
 from table import AuthSession, RefreshToken, User
@@ -52,13 +53,25 @@ def utc_now_us() -> int:
 
 def hash_password(password: str) -> str:
     # Never trim, truncate or normalize a password. Unicode and spaces are valid.
-    if not isinstance(password, str) or not 15 <= len(password) <= 128:
-        raise ValueError("Password must contain 15 to 128 characters")
+    if not isinstance(password, str) or not (
+        NEW_PASSWORD_MIN_LENGTH <= len(password) <= LOGIN_PASSWORD_MAX_LENGTH
+    ):
+        raise ValueError("Password length is outside the supported login bounds")
     return password_hasher.hash(password)
 
 
+def hash_new_password(password: str) -> str:
+    if not isinstance(password, str) or not (
+        NEW_PASSWORD_MIN_LENGTH <= len(password) <= NEW_PASSWORD_MAX_LENGTH
+    ):
+        raise ValueError("New password length is outside the supported bounds")
+    return hash_password(password)
+
+
 def verify_password(password: str, stored_hash: str) -> tuple[bool, str | None]:
-    if not isinstance(password, str) or not 15 <= len(password) <= 128:
+    if not isinstance(password, str) or not (
+        NEW_PASSWORD_MIN_LENGTH <= len(password) <= LOGIN_PASSWORD_MAX_LENGTH
+    ):
         return False, None
     try:
         return password_hasher.verify_and_update(password, stored_hash)

@@ -186,7 +186,7 @@ def test_real_mailpit_signup_resend_verify_login_logout(request, migrated_engine
     )
     reset_token = received_token("reset-password")
     assert send(application, "/auth/reset-password", "GET").status_code == 200
-    updated = {"email": email, "password": "replacement synthetic password"}
+    updated = {"email": email, "password": "D4#g7?T"}
     assert (
         send(
             application,

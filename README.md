@@ -13,7 +13,7 @@ The local API and worker were started on 18 December 2026. The developer databas
 
 ## Try the complete flow
 
-1. Open Swagger and execute `POST /api/v1/auth/signup` with an email address and a password of 15-128 characters. For local testing, use a synthetic address such as `owner@example.com`. Response: 202, verification pending. No token is returned here.
+1. Open Swagger and execute `POST /api/v1/auth/signup` with an email address and a new password of 6-8 characters (letters, numbers and symbols are allowed). For local testing, use a synthetic address such as `owner@example.com`. Response: 202, verification pending. No token is returned here.
 2. Open Mailpit, select your verification message and click **Verify email**. On the backend confirmation page, press the Bengali verification button. Successful confirmation displays that you can now log in. Merely fetching the link does not verify the account.
 3. Execute `POST /api/v1/auth/login` with the same email/password. Copy `access_token` from the 200 response.
 4. In Swagger, click **Authorize** and paste only that token (Swagger adds Bearer). Try `GET /api/v1/me`.
@@ -47,7 +47,7 @@ Protected endpoints reject missing, invalid, unverified, disabled, expired or re
 
 ## Architecture and dependencies
 
-`backend/app.py` owns app creation/middleware/error mapping; `config.py` owns settings; `database.py` owns shared SQLAlchemy Base/engine/sessions; `table.py` owns User, AuthSession, PendingSignup and AuthRateLimit. `schemas.py` validates requests and safe responses. `auth/auth.py` remains the shared password/session implementation. `auth/registration.py` owns signup/verification/login transactions and throttling; `auth/delivery.py` implements configurable SMTP; `auth/http.py` bounds public auth request bodies. `routers/identity.py` wires public and protected routes and the small backend verification response. No React/frontend project has been created.
+`backend/app.py` owns app creation/middleware/error mapping; `config.py` owns settings; `database.py` owns shared SQLAlchemy Base/engine/sessions; `table.py` owns User, AuthSession, PendingSignup and AuthRateLimit. `schemas.py` validates requests and safe responses. `auth/auth.py` remains the shared password/session implementation. `auth/registration.py` owns signup/verification/login transactions and throttling; `auth/delivery.py` implements configurable SMTP; `auth/http.py` bounds public auth request bodies. `routers/identity.py` wires public and protected routes and the small backend verification response. The React and TypeScript frontend lives in `frontend/`. See [frontend setup](frontend/README.md) for the Vite server and local API connection.
 
 Root `pyproject.toml` and `uv.lock` are authoritative. Use uv only. `requirements.txt` is generated with hashes, not hand-maintained. Active Python environment: `backend/.venv`; original `init/` and root greeting-only `main.py` are preserved. New email validation uses email-validator 2.4.0 and dnspython 2.9.2, with deliverability/DNS checks disabled. SMTP uses Python's standard library. Existing locked versions are preserved.
 
@@ -127,7 +127,7 @@ Password hashes use Argon2id; opaque session and verification tokens are generat
 ## Recover a password or refresh a session
 
 1. Send an email address to `POST /api/v1/auth/forgot-password`. The API returns a generic 202. In Mailpit, open the reset email for your synthetic verified account and click **Reset password**.
-2. Enter a new password on the backend reset page and submit it. The 15-minute link works once. A successful reset signs every device out. Log in with the new password.
+2. Enter a new password of 6-8 characters on the backend reset page and submit it. The 15-minute link works once. A successful reset signs every device out. Log in with the new password.
 3. To continue a login session, send its current `refresh_token` to `POST /api/v1/auth/refresh` and replace both credentials with the returned pair. Access tokens last up to 30 minutes and the entire session lasts up to 30 days from login. Serialize refresh calls per device. If a response is lost or a previously used refresh token is sent again, log in to establish a new session.
 
 Apply migration `0003_recovery_refresh` using the upgrade command above before using these endpoints. Existing access-only sessions retain their original expiry and require a new login to get refresh credentials.
@@ -305,4 +305,4 @@ Send `POST /api/v1/customers/{customer_id}/writeoffs` with the owner's active be
 
 ## Next approval gate
 
-Frontend development and production database migration require separate owner approval.
+The owner approved the local frontend setup. Production database migration requires separate owner approval.

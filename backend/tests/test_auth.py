@@ -96,7 +96,7 @@ def test_password_hashes_are_salted_and_preserve_unicode():
     assert verify_password("different password", first) == (False, None)
 
 
-@pytest.mark.parametrize("password", ["", "x" * 14, "x" * 129, None, 123])
+@pytest.mark.parametrize("password", ["", "x" * 5, "x" * 129, None, 123])
 def test_password_bounds(password):
     with pytest.raises(ValueError):
         hash_password(password)

@@ -13,7 +13,7 @@ from auth.auth import (
     AuthenticationError,
     IssuedSession,
     dummy_password_hash,
-    hash_password,
+    hash_new_password,
     issue_session,
     token_digest,
     verify_password,
@@ -86,7 +86,7 @@ def signup(
     deliver: Callable[[str, str], None],
 ) -> None:
     # Compute a hash even for duplicates; no account-existence-specific response.
-    password_hash = hash_password(password)
+    password_hash = hash_new_password(password)
     token = secrets.token_urlsafe(32)
     digest = token_digest(token)
     try:

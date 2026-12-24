@@ -84,8 +84,21 @@ class EmailRequest(BaseModel):
         return result.ascii_email.lower()
 
 
+NEW_PASSWORD_MIN_LENGTH = 6
+NEW_PASSWORD_MAX_LENGTH = 8
+LOGIN_PASSWORD_MAX_LENGTH = 128
+
+
 class CredentialsRequest(EmailRequest):
-    password: SecretStr = Field(min_length=15, max_length=128)
+    password: SecretStr = Field(
+        min_length=NEW_PASSWORD_MIN_LENGTH, max_length=LOGIN_PASSWORD_MAX_LENGTH
+    )
+
+
+class SignupRequest(EmailRequest):
+    password: SecretStr = Field(
+        min_length=NEW_PASSWORD_MIN_LENGTH, max_length=NEW_PASSWORD_MAX_LENGTH
+    )
 
 
 class VerifyEmailRequest(BaseModel):
@@ -118,7 +131,9 @@ class RefreshRequest(BaseModel):
 class ResetPasswordRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     reset_token: SecretStr = Field(min_length=43, max_length=43)
-    new_password: SecretStr = Field(min_length=15, max_length=128)
+    new_password: SecretStr = Field(
+        min_length=NEW_PASSWORD_MIN_LENGTH, max_length=NEW_PASSWORD_MAX_LENGTH
+    )
 
 
 class RecoveryAccepted(BaseModel):

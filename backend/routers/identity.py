@@ -19,6 +19,8 @@ from database import get_db
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import HTMLResponse
 from schemas import (
+    NEW_PASSWORD_MAX_LENGTH,
+    NEW_PASSWORD_MIN_LENGTH,
     CredentialsRequest,
     EmailRequest,
     EmailVerified,
@@ -30,6 +32,7 @@ from schemas import (
     RefreshRequest,
     ResetPasswordRequest,
     SignupAccepted,
+    SignupRequest,
     VerifyEmailRequest,
 )
 from shop import owner_shop, shop_details
@@ -126,9 +129,9 @@ def reset_link_page() -> HTMLResponse:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HishabAI | পাসওয়ার্ড পরিবর্তন</title>
 <h1>পাসওয়ার্ড পরিবর্তন</h1>
-<p id="status" role="status">কমপক্ষে ১৫ অক্ষরের নতুন পাসওয়ার্ড দিন।</p>
+<p id="status" role="status">৬ থেকে ৮ অক্ষরের নতুন পাসওয়ার্ড দিন।</p>
 <label for="password">নতুন পাসওয়ার্ড</label>
-<input id="password" type="password" minlength="15" maxlength="128" autocomplete="new-password">
+<input id="password" type="password" autocomplete="new-password">
 <button id="reset" type="button">পাসওয়ার্ড পরিবর্তন করুন</button>
 <noscript>এই লিংক ব্যবহার করতে JavaScript চালু করুন।</noscript>
 <script nonce="NONCE_VALUE">
@@ -143,8 +146,8 @@ if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
 }
 button.addEventListener('click', async () => {
   const length = Array.from(password.value).length;
-  if (length < 15 || length > 128) {
-    status.textContent = '১৫ থেকে ১২৮ অক্ষরের পাসওয়ার্ড দিন।';
+  if (length < PASSWORD_MIN_VALUE || length > PASSWORD_MAX_VALUE) {
+    status.textContent = '৬ থেকে ৮ অক্ষরের পাসওয়ার্ড দিন।';
     return;
   }
   button.disabled = true;
@@ -169,7 +172,12 @@ button.addEventListener('click', async () => {
     button.disabled = false;
   }
 });
-</script></html>""".replace("NONCE_VALUE", nonce)
+</script></html>"""
+    page = (
+        page.replace("NONCE_VALUE", nonce)
+        .replace("PASSWORD_MIN_VALUE", str(NEW_PASSWORD_MIN_LENGTH))
+        .replace("PASSWORD_MAX_VALUE", str(NEW_PASSWORD_MAX_LENGTH))
+    )
     return credential_page(page, nonce)
 
 
@@ -180,7 +188,7 @@ def reserve_attempt(request: Request, db: Session, action: str, email: str, now_
 
 
 @public_router.post("/signup", response_model=SignupAccepted, status_code=202)
-def register(body: CredentialsRequest, request: Request, db: DatabaseSession, now_us: Now):
+def register(body: SignupRequest, request: Request, db: DatabaseSession, now_us: Now):
     reserve_attempt(request, db, "signup", body.email, now_us)
     delivery = request.app.state.verification_delivery
     delivery.ensure_available()

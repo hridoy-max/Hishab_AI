@@ -24,7 +24,7 @@ from table import AuthRateLimit, AuthSession, PendingSignup, User
 
 NOW = 1_800_000_000_000_000
 EMAIL = "synthetic.owner@example.com"
-PASSWORD = "synthetic password for signup"
+PASSWORD = "B2@d3!"
 
 
 def pending_signup(engine, email=EMAIL, password=PASSWORD, now=NOW):
@@ -86,7 +86,7 @@ def test_invalid_verification_cannot_create_account(migrated_engine, error):
 
 def test_repeated_signup_rotates_only_pending_credentials(migrated_engine):
     original = pending_signup(migrated_engine)
-    replacement_password = "another synthetic password"
+    replacement_password = "C3#e4?"
     replacement = pending_signup(migrated_engine, password=replacement_password)
     with Session(migrated_engine) as db:
         with pytest.raises(VerificationError):
